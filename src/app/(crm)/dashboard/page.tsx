@@ -26,6 +26,8 @@ import { TopColoursChart } from "@/components/charts/top-colours-chart";
 import { TopProductsChart } from "@/components/charts/top-products-chart";
 import { RepeatRevenueChart } from "@/components/charts/repeat-revenue-chart";
 import { GenerateInsightButton } from "../insights/generate-insight-button";
+import { getSectorSplitReport, type SectorSplitPreset } from "@/services/sector-split.service";
+import { SectorSplitCard } from "./sector-split-card";
 
 export const dynamic = "force-dynamic";
 
@@ -120,13 +122,18 @@ async function loadKpis(sector?: Sector): Promise<{ kpis: Kpi[]; dbOnline: boole
   }
 }
 
-export default async function DashboardPage() {
+const SECTOR_SPLIT_PRESETS: SectorSplitPreset[] = ["month", "last3months", "last12months", "ytd"];
+
+export default async function DashboardPage({ searchParams }: { searchParams: { splitPeriod?: string } }) {
   const sectorFilter = await getSectorFilter();
   const { kpis, dbOnline } = await loadKpis(sectorFilter ?? undefined);
   const alerts = await loadAlerts(dbOnline, sectorFilter ?? undefined);
   const charts = await loadCharts(dbOnline, sectorFilter ?? undefined);
   const insights = await loadInsightsPanel(dbOnline, sectorFilter ?? undefined);
   const aiConfigured = isAiConfigured();
+
+  const splitPreset = SECTOR_SPLIT_PRESETS.find((p) => p === searchParams.splitPeriod) ?? "month";
+  const sectorSplit = dbOnline ? await getSectorSplitReport(splitPreset).catch(() => null) : null;
 
   return (
     <div className="space-y-6">
@@ -159,6 +166,8 @@ export default async function DashboardPage() {
           </Card>
         ))}
       </div>
+
+      {sectorSplit && <SectorSplitCard report={sectorSplit} />}
 
       {charts && (
         <div className="grid gap-4 lg:grid-cols-2">
