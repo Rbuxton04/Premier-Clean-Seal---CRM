@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getQuote, displayStatus } from "@/services/quote.service";
 import { listTakeoffs } from "@/services/takeoff.service";
@@ -37,6 +38,7 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-display text-2xl font-semibold tracking-tight">{quote.quoteNumber}</h1>
+            <SectorBadge sector={quote.sector} />
             <Badge variant={quoteStatusBadgeVariant[ds as keyof typeof quoteStatusBadgeVariant] ?? "outline"}>
               {quoteStatusLabels[ds as keyof typeof quoteStatusLabels] ?? ds}
             </Badge>
@@ -111,6 +113,7 @@ async function EditableQuote({ quoteId }: { quoteId: string }) {
         scopeOfWorks: quote.scopeOfWorks,
         terms: quote.terms ?? "",
         warrantyMonths: quote.warrantyMonths ?? org.defaultWarrantyMonths,
+        sector: quote.sector,
         depositAmount: quote.depositAmount != null ? Number(quote.depositAmount) : undefined,
         lineItems: quote.lineItems.map((i) => ({ description: i.description, quantity: Number(i.quantity), unit: i.unit, unitPrice: Number(i.unitPrice) })),
       }}

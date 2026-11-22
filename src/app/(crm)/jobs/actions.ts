@@ -26,6 +26,7 @@ export async function createJobAction(_prev: JobFormState, formData: FormData): 
     price: formData.get("price"),
     depositPaid: formData.get("depositPaid") || undefined,
     notes: formData.get("notes") || undefined,
+    sector: formData.get("sector") || undefined,
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
@@ -49,15 +50,18 @@ export async function updateJobAction(id: string, _prev: JobFormState, formData:
     // Checkbox: absent from FormData when unchecked, so this always resolves
     // to a definite true/false rather than leaving the field untouched.
     isExternal: formData.get("isExternal") === "on",
+    sector: formData.get("sector") || undefined,
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
-  // Financial fields can never be changed by a role that isn't allowed to see
-  // them, regardless of what the submitted form contained.
+  // Financial fields (and sector, shown alongside them) can never be
+  // changed by a role that isn't allowed to see them, regardless of what
+  // the submitted form contained.
   const user = await getCurrentUser();
   if (!user || !canViewFinancials(user.roles)) {
     parsed.data.price = undefined;
     parsed.data.depositPaid = undefined;
+    parsed.data.sector = undefined;
   }
   // A pure TECHNICIAN (no ADMIN/OFFICE role too) can only update jobs
   // assigned to them -- an ADMIN/OFFICE user who also holds TECHNICIAN
@@ -67,9 +71,16 @@ export async function updateJobAction(id: string, _prev: JobFormState, formData:
     if (!job || job.technicianId !== user!.id) return { ok: false, message: "You can only update jobs assigned to you." };
   }
 
+  const before = parsed.data.sector ? await JobService.getJob(id) : null;
   await JobService.updateJob(id, parsed.data);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "UPDATE", resource: "job", resourceId: id, after: { status: parsed.data.status }, ip });
+  if (before && parsed.data.sector && before.sector !== parsed.data.sector) {
+    await writeAudit({
+      userId, action: "UPDATE", resource: "job.sector", resourceId: id,
+      before: { sector: before.sector }, after: { sector: parsed.data.sector }, ip,
+    });
+  }
   revalidatePath(`/jobs/${id}`);
   revalidatePath("/jobs");
   return { ok: true, message: "Saved" };

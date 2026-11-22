@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, FolderOpen, Images, Receipt, ShieldCheck, Wren
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { Button } from "@/components/ui/button";
 import { formatGBP } from "@/lib/utils";
 import { getJob, listTechnicians } from "@/services/job.service";
@@ -37,6 +38,7 @@ export default async function JobDetailPage({ params }: { params: { id: string }
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-display text-2xl font-semibold tracking-tight">{job.jobNumber}</h1>
+            <SectorBadge sector={job.sector} />
             <Badge variant={jobStatusBadgeVariant[job.status as keyof typeof jobStatusBadgeVariant] ?? "outline"}>
               {jobStatusLabels[job.status as keyof typeof jobStatusLabels] ?? job.status}
             </Badge>
@@ -62,6 +64,7 @@ export default async function JobDetailPage({ params }: { params: { id: string }
                 notes={job.notes}
                 internalNotes={job.internalNotes}
                 isExternal={job.isExternal}
+                sector={job.sector}
                 technicians={technicians}
                 showFinancials={showFinancials}
               />

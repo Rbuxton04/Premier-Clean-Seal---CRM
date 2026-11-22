@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { propertyTypes } from "@/validators/customer";
+import { sectors } from "@/lib/sector";
 
 export const workTypes = [
   "BATHROOM",
@@ -118,6 +119,7 @@ export const enquiryFieldsSchema = z.object({
   priority: z.enum(priorities).optional(),
   assignedToId: z.string().optional(),
   estimatedValue: z.coerce.number().nonnegative().optional(),
+  sector: z.enum(sectors).optional(),
 });
 
 export type EnquiryFieldsInput = z.infer<typeof enquiryFieldsSchema>;

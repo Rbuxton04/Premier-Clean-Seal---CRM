@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { createJobAction, type JobFormState } from "./actions";
 import type { CustomerForJobPicker, TechnicianOption } from "@/services/job.service";
+import { sectors, sectorLabels, mapPropertyTypeToSector, type Sector } from "@/lib/sector";
+import type { PropertyType } from "@prisma/client";
 
 function SubmitButton() {
   const { pending } = useFormStatus();
@@ -21,6 +23,8 @@ export function JobForm({ customers, technicians }: { customers: CustomerForJobP
   const [customerId, setCustomerId] = useState("");
   const [customerText, setCustomerText] = useState("");
   const [propertyId, setPropertyId] = useState("");
+  const [sector, setSector] = useState<Sector>("DOMESTIC");
+  const [sectorTouched, setSectorTouched] = useState(false);
 
   const customerOptions: ComboboxOption[] = customers.map((c) => ({
     value: c.id,
@@ -44,6 +48,10 @@ export function JobForm({ customers, technicians }: { customers: CustomerForJobP
             setCustomerText(opt.label);
             setCustomerId(opt.value);
             setPropertyId("");
+            if (!sectorTouched) {
+              const picked = customers.find((c) => c.id === opt.value);
+              if (picked) setSector(picked.sector);
+            }
           }}
         />
         {state?.errors?.customerId && <p className="text-xs text-destructive">{state.errors.customerId}</p>}
@@ -51,11 +59,39 @@ export function JobForm({ customers, technicians }: { customers: CustomerForJobP
 
       <div className="space-y-1.5">
         <Label htmlFor="propertyId">Property</Label>
-        <Select id="propertyId" name="propertyId" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} disabled={!selectedCustomer}>
+        <Select
+          id="propertyId"
+          name="propertyId"
+          value={propertyId}
+          onChange={(e) => {
+            setPropertyId(e.target.value);
+            if (!sectorTouched && selectedCustomer) {
+              const property = selectedCustomer.properties.find((p) => p.id === e.target.value);
+              setSector(property ? mapPropertyTypeToSector(property.propertyType as PropertyType, selectedCustomer.sector) : selectedCustomer.sector);
+            }
+          }}
+          disabled={!selectedCustomer}
+        >
           <option value="">No specific property</option>
           {selectedCustomer?.properties.map((p) => (
             <option key={p.id} value={p.id}>{p.addressLine1}, {p.postcode}</option>
           ))}
+        </Select>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="sector">Sector</Label>
+        <Select
+          id="sector"
+          name="sector"
+          value={sector}
+          onChange={(e) => {
+            setSector(e.target.value as Sector);
+            setSectorTouched(true);
+          }}
+          className="w-40"
+        >
+          {sectors.map((s) => <option key={s} value={s}>{sectorLabels[s]}</option>)}
         </Select>
       </div>
 

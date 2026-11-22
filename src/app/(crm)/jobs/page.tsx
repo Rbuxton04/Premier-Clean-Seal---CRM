@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { formatGBP } from "@/lib/utils";
@@ -93,7 +94,10 @@ export default async function JobsPage({ searchParams }: { searchParams: { statu
                 {jobs.map((j) => (
                   <TableRow key={j.id}>
                     <TableCell>
-                      <Link href={`/jobs/${j.id}`} className="font-medium text-primary hover:underline">{j.jobNumber}</Link>
+                      <span className="inline-flex items-center gap-1.5">
+                        <SectorBadge sector={j.sector} />
+                        <Link href={`/jobs/${j.id}`} className="font-medium text-primary hover:underline">{j.jobNumber}</Link>
+                      </span>
                     </TableCell>
                     <TableCell>{j.customer.name}</TableCell>
                     <TableCell>{j.property?.postcode ?? "—"}</TableCell>

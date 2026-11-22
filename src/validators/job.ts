@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sectors } from "@/lib/sector";
 
 export const jobStatuses = ["BOOKED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"] as const;
 
@@ -46,6 +47,10 @@ export const jobFormSchema = z.object({
   price: z.coerce.number().nonnegative("Price can't be negative"),
   depositPaid: z.coerce.number().nonnegative().optional(),
   notes: z.string().optional(),
+  // Optional: the new-job form always submits one, but createJob falls
+  // back to computing it (the property's type, else the customer's) when
+  // it's missing -- see the comment there.
+  sector: z.enum(sectors).optional(),
 });
 export type JobFormInput = z.infer<typeof jobFormSchema>;
 
@@ -63,5 +68,6 @@ export const jobUpdateSchema = z.object({
   // boolean by the checkbox on JobFieldsForm (never left unset by that
   // form), but optional here since other callers of this schema don't touch it.
   isExternal: z.boolean().optional(),
+  sector: z.enum(sectors).optional(),
 });
 export type JobUpdateInput = z.infer<typeof jobUpdateSchema>;

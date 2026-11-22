@@ -5,6 +5,7 @@ import { listTags } from "@/services/tag.service";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { formatGBP } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
@@ -64,7 +65,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: { 
               {customers.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">
-                    <Link href={`/customers/${c.id}`} className="hover:text-primary">{c.name}</Link>
+                    <span className="inline-flex items-center gap-1.5">
+                      <SectorBadge sector={c.sector} />
+                      <Link href={`/customers/${c.id}`} className="hover:text-primary">{c.name}</Link>
+                    </span>
                     {c.company && <div className="text-xs text-muted-foreground">{c.company}</div>}
                   </TableCell>
                   <TableCell>

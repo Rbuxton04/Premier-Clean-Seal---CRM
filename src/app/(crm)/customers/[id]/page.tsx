@@ -11,6 +11,8 @@ import { hasRole } from "@/lib/permissions";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
+import { SectorControl } from "./sector-control";
 import { formatGBP } from "@/lib/utils";
 import { CustomerForm } from "../customer-form";
 import { Tabs } from "./tabs";
@@ -52,6 +54,7 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-display text-2xl font-semibold tracking-tight">{customer.name}</h1>
+            <SectorBadge sector={customer.sector} />
             {customer.company && <Badge variant="secondary"><Building2 className="mr-1 h-3 w-3" />{customer.company}</Badge>}
             {customer.tags.map((t) => (
               <span key={t.id} className="rounded-full px-2.5 py-0.5 text-xs font-medium text-white" style={{ backgroundColor: t.colour }}>{t.name}</span>
@@ -65,6 +68,9 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
         <div className="mt-2 flex flex-wrap gap-4 text-sm text-muted-foreground">
           {customer.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" />{customer.email}</span>}
           {customer.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{customer.phone}</span>}
+        </div>
+        <div className="mt-3 max-w-xs">
+          <SectorControl customerId={customer.id} sector={customer.sector} />
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import type { QuoteStatus } from "@prisma/client";
+import type { QuoteStatus, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings, applyVat } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
@@ -27,6 +27,7 @@ export type QuoteListItem = {
   quoteNumber: string;
   status: string;
   total: unknown;
+  sector: Sector;
   createdAt: Date;
   expiresAt: Date | null;
   customer: { id: string; name: string; company: string | null };
@@ -53,6 +54,7 @@ export type QuoteDetail = {
   vatRatePercent: unknown;
   vatAmount: unknown;
   total: unknown;
+  sector: Sector;
   depositAmount: unknown;
   terms: string | null;
   warrantyMonths: number | null;
@@ -103,6 +105,16 @@ export function displayStatus(quote: Pick<QuoteDetail, "status" | "expiresAt">):
   return quote.status;
 }
 
+/** The enquiry's sector if there's a linked enquiry, else the customer's -- the brief's quote-sector default, only used when the caller (createQuote) didn't already get an explicit one from the builder's own sector select. */
+async function resolveQuoteSector(customerId: string, enquiryId: string | null | undefined): Promise<Sector> {
+  if (enquiryId) {
+    const enquiry = await db.enquiry.findUnique({ where: { id: enquiryId }, select: { sector: true } });
+    if (enquiry) return enquiry.sector;
+  }
+  const customer = await db.customer.findUniqueOrThrow({ where: { id: customerId }, select: { sector: true } });
+  return customer.sector;
+}
+
 function computeLineItems(lineItems: QuoteFormInput["lineItems"]) {
   return lineItems.map((item, i) => ({
     description: item.description,
@@ -121,12 +133,15 @@ export async function createQuote(data: QuoteFormInput): Promise<{ id: string }>
   const vat = applyVat(subtotal, org);
   const quoteNumber = await nextDocumentNumber(ORG_ID, "quote");
 
+  const sector = data.sector ?? (await resolveQuoteSector(data.customerId, data.enquiryId));
+
   const quote = await db.quote.create({
     data: {
       organisationId: ORG_ID,
       quoteNumber,
       customerId: data.customerId,
       enquiryId: data.enquiryId || null,
+      sector,
       scopeOfWorks: data.scopeOfWorks,
       subtotal,
       vatApplied: vat.vatApplied,
@@ -159,6 +174,7 @@ export async function updateQuote(id: string, data: QuoteFormInput): Promise<voi
     db.quote.update({
       where: { id },
       data: {
+        sector: data.sector,
         scopeOfWorks: data.scopeOfWorks,
         subtotal,
         vatApplied: vat.vatApplied,
@@ -405,6 +421,7 @@ export type QuoteDraft = {
   scopeOfWorks: string;
   terms: string;
   warrantyMonths: number;
+  sector: Sector;
   lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number }>;
 };
 
@@ -426,6 +443,7 @@ export async function buildDraftFromEnquiry(enquiryId: string): Promise<QuoteDra
       scopeOfWorks: enquiry.description,
       terms: "",
       warrantyMonths: org.defaultWarrantyMonths,
+      sector: enquiry.sector,
       lineItems: [{ description: "Silicone sealant work", quantity: 1, unit: "each", unitPrice: 0 }],
     };
   }
@@ -464,6 +482,7 @@ export async function buildDraftFromEnquiry(enquiryId: string): Promise<QuoteDra
     scopeOfWorks: `${analysis.jobSummary}\n\n${analysis.estimatedWork}${safetyNote}`,
     terms: analysis.quoteNotes ?? "",
     warrantyMonths: org.defaultWarrantyMonths,
+    sector: enquiry.sector,
     lineItems,
   };
 }

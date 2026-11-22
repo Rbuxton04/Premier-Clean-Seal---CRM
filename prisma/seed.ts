@@ -108,6 +108,7 @@ async function main() {
         marketingEmail: true,
         consentAt: new Date(),
         totalSpend: 285,
+        sector: "DOMESTIC",
         tags: { connect: { id: domesticTag.id } },
         properties: {
           create: [
@@ -155,6 +156,12 @@ async function main() {
         marketingSms: true,
         consentAt: new Date(),
         totalSpend: 1240,
+        // COMMERCIAL: one of her properties (The Old Mill) is a commercial
+        // type, which is enough to tip the whole customer, per the sector
+        // backfill rule -- even though her OTHER property (Standishgate) is
+        // residential, demonstrating "a customer can have both kinds of
+        // work" from the very first seed run.
+        sector: "COMMERCIAL",
         tags: { connect: [{ id: contractorTag.id }] },
         properties: {
           create: [
@@ -164,6 +171,26 @@ async function main() {
         },
       },
     });
+
+    // Sector Phase 1: a hotel-linked customer -- COMMERCIAL purely from the
+    // HotelProperty link, with no commercial Property/Enquiry of its own
+    // (the first backfill rule a plain "has a commercial property" check
+    // wouldn't catch). The hotel itself, its room and the room-visit job
+    // that exercises the "COMMERCIAL via RoomVisit" rule are seeded below,
+    // once the Job/RoomVisit section has the room to link.
+    await db.customer.create({
+      data: {
+        organisationId: org.id,
+        name: "Riverside Hotel Group",
+        company: "Riverside Hotel Group Ltd",
+        phone: "07700 900212",
+        email: "maintenance@riversidehotelgroup.example.co.uk",
+        notes: "Rolling resealing programme across guest bathrooms.",
+        totalSpend: 0,
+        sector: "COMMERCIAL",
+      },
+    });
+
     console.log("Seeded sample customers.");
   }
 
@@ -181,6 +208,7 @@ async function main() {
         addressText: "22 Chapel Lane",
         postcode: "WN2 3JD",
         propertyType: "RESIDENTIAL",
+        sector: "DOMESTIC",
         workTypes: ["BATHROOM", "CUT_OUT_RESEAL"],
         description: "Mould around the bath seal, would like it cut out and redone in white.",
         preferredContact: "PHONE",
@@ -230,6 +258,7 @@ async function main() {
         addressText: "The Old Mill, Unit 4",
         postcode: "WN3 5BD",
         propertyType: "COMMERCIAL",
+        sector: "COMMERCIAL",
         workTypes: ["EXTERNAL_WINDOWS", "EXPANSION_JOINTS"],
         description: "Annual reseal of external window units and two expansion joints before winter.",
         preferredContact: "EMAIL",
@@ -250,6 +279,7 @@ async function main() {
         addressText: "9 Beech Grove",
         postcode: "WN5 8QF",
         propertyType: "RESIDENTIAL",
+        sector: "DOMESTIC",
         workTypes: ["KITCHEN", "SHOWER"],
         description: "New kitchen worktop upstand and shower enclosure sealing, ideally this month.",
         preferredContact: "WHATSAPP",
@@ -258,6 +288,51 @@ async function main() {
         priority: "NORMAL",
         estimatedValue: 220,
         kanbanOrder: 0,
+      },
+    });
+
+    // Sector Phase 1: an OFFICE-type enquiry (maps straight to COMMERCIAL)
+    // and an OTHER-type one with no linked customer (falls back to
+    // DOMESTIC, per mapPropertyTypeToSector) -- both exercise branches the
+    // enquiries above don't.
+    await db.enquiry.create({
+      data: {
+        organisationId: org.id,
+        name: "Northgate Business Park",
+        company: "Northgate Facilities Ltd",
+        phone: "07700 900991",
+        email: "facilities@northgatebp.example.co.uk",
+        addressText: "Unit 7, Northgate Business Park",
+        postcode: "WN1 3RF",
+        propertyType: "OFFICE",
+        sector: "COMMERCIAL",
+        workTypes: ["EXPANSION_JOINTS"],
+        description: "Expansion joint resealing across three ground-floor office units.",
+        preferredContact: "EMAIL",
+        consentGiven: true,
+        stage: "NEW",
+        priority: "LOW",
+        kanbanOrder: 1,
+      },
+    });
+
+    await db.enquiry.create({
+      data: {
+        organisationId: org.id,
+        name: "Tom Fairclough",
+        phone: "07700 900445",
+        email: "tom.fairclough@example.co.uk",
+        addressText: "3 Dale View",
+        postcode: "WN6 7LP",
+        propertyType: "OTHER",
+        sector: "DOMESTIC",
+        workTypes: ["OTHER"],
+        description: "Not sure what category this falls under -- a garden room with a leaking roof-light seal.",
+        preferredContact: "PHONE",
+        consentGiven: true,
+        stage: "NEW",
+        priority: "LOW",
+        kanbanOrder: 2,
       },
     });
 
@@ -278,6 +353,7 @@ async function main() {
           organisationId: org.id,
           quoteNumber: "#Q-0001",
           customerId: jracine.id,
+          sector: "DOMESTIC",
           status: "SENT",
           scopeOfWorks: "Reseal ensuite shower tray and surrounding tiles.",
           subtotal: 180,
@@ -307,6 +383,7 @@ async function main() {
           quoteNumber: "#Q-0002",
           customerId: sarahCustomer.id,
           enquiryId: sarahEnquiry?.id,
+          sector: "COMMERCIAL",
           status: "SENT",
           scopeOfWorks: "Annual reseal of external window units and two expansion joints before winter.",
           subtotal: 640,
@@ -332,6 +409,13 @@ async function main() {
           organisationId: org.id,
           quoteNumber: "#Q-0003",
           customerId: sarahCustomer.id,
+          // Deliberately DOMESTIC even though the customer's own default is
+          // COMMERCIAL -- this quote is for her residential Standishgate
+          // flat, not the commercial Old Mill unit. A real quote created
+          // here (no linked enquiry) would default to the customer's own
+          // sector; this one shows that default being overridden per
+          // record, exactly as the brief's "editable everywhere" allows.
+          sector: "DOMESTIC",
           status: "APPROVED",
           scopeOfWorks: "Reseal Flat 2 kitchen and bathroom ahead of new tenancy.",
           subtotal: 208.5,
@@ -484,6 +568,7 @@ async function main() {
           customerId: sarahCustomer.id,
           propertyId: standishgateFlat?.id,
           quoteId: approvedQuote.id,
+          sector: approvedQuote.sector,
           technicianId: danny?.id,
           status: "BOOKED",
           scheduledStart: daysFromNow(2),
@@ -508,6 +593,7 @@ async function main() {
           jobNumber: `#J-000${jobCounter}`,
           customerId: jracine.id,
           propertyId: brambleClose?.id,
+          sector: "DOMESTIC",
           technicianId: roman?.id,
           status: "BOOKED",
           // Scheduled today (not tomorrow) so the job map has a pin to show
@@ -532,6 +618,7 @@ async function main() {
           jobNumber: `#J-000${jobCounter}`,
           customerId: sarahCustomer.id,
           propertyId: theOldMill?.id,
+          sector: "COMMERCIAL",
           status: "BOOKED",
           price: 320,
           depositPaid: 0,
@@ -555,6 +642,7 @@ async function main() {
           jobNumber,
           customerId: jracine.id,
           propertyId: brambleClose?.id,
+          sector: "DOMESTIC",
           technicianId: mia?.id,
           status: "COMPLETED",
           scheduledStart: daysFromNow(-6),
@@ -603,6 +691,7 @@ async function main() {
           invoiceNumber,
           customerId: jracine.id,
           jobId: job4.id,
+          sector: job4.sector,
           subtotal: 100,
           vatApplied: false,
           vatRatePercent: 0,
@@ -711,6 +800,7 @@ async function main() {
           jobNumber: `#J-000${jobCounter}`,
           customerId: sarahCustomer.id,
           propertyId: standishgateFlat?.id,
+          sector: "DOMESTIC",
           technicianId: danny?.id,
           status: "COMPLETED",
           scheduledStart: daysFromNow(-45),
@@ -738,6 +828,7 @@ async function main() {
           jobNumber: `#J-000${jobCounter}`,
           customerId: jracine.id,
           propertyId: brambleClose?.id,
+          sector: "DOMESTIC",
           technicianId: roman?.id,
           status: "COMPLETED",
           scheduledStart: daysFromNow(-100),
@@ -765,6 +856,7 @@ async function main() {
           jobNumber: `#J-000${jobCounter}`,
           customerId: sarahCustomer.id,
           propertyId: theOldMill?.id,
+          sector: "COMMERCIAL",
           technicianId: mia?.id,
           status: "COMPLETED",
           scheduledStart: daysFromNow(-20),
@@ -787,6 +879,7 @@ async function main() {
           invoiceNumber: "#I-0002",
           customerId: sarahCustomer.id,
           jobId: job7.id,
+          sector: job7.sector,
           subtotal: 240,
           vatApplied: false,
           vatRatePercent: 0,
@@ -798,6 +891,60 @@ async function main() {
         },
       });
       await db.organisation.update({ where: { id: org.id }, data: { invoiceCounter: 2 } });
+    }
+
+    // Job 8: a hotel room-visit job -- COMMERCIAL purely because it has a
+    // RoomVisit, the backfill/new-record rule a plain property-type check
+    // on this job (it has no propertyId at all) wouldn't catch.
+    const riversideHotelCustomer = await db.customer.findFirst({ where: { organisationId: org.id, name: "Riverside Hotel Group" } });
+    if (riversideHotelCustomer) {
+      const riversideHotel = await db.hotelProperty.create({
+        data: {
+          organisationId: org.id,
+          customerId: riversideHotelCustomer.id,
+          name: "Riverside Hotel",
+          addressLine1: "1 Riverside Way",
+          town: "Wigan",
+          postcode: "WN1 1AA",
+          totalBedrooms: 60,
+        },
+      });
+      const room101 = await db.room.create({
+        data: { propertyId: riversideHotel.id, roomNumber: "101", floor: "1", bathroomType: "FULL_BATH" },
+      });
+
+      jobCounter += 1;
+      const job8 = await db.job.create({
+        data: {
+          organisationId: org.id,
+          jobNumber: `#J-000${jobCounter}`,
+          customerId: riversideHotelCustomer.id,
+          sector: "COMMERCIAL",
+          technicianId: danny?.id,
+          status: "COMPLETED",
+          scheduledStart: daysFromNow(-10),
+          scheduledEnd: daysFromNow(-10, 16),
+          actualStart: daysFromNow(-10),
+          actualEnd: daysFromNow(-10, 16),
+          price: 250,
+          depositPaid: 0,
+          balanceDue: 250,
+          paymentStatus: "UNPAID",
+          metresInstalled: 8,
+        },
+      });
+      await db.roomVisit.create({
+        data: {
+          roomId: room101.id,
+          jobId: job8.id,
+          visitDate: daysFromNow(-10),
+          workType: "CUT_OUT_AND_RESEAL",
+          linearMetres: 8,
+          priceGbp: 250,
+          operative: "Danny",
+        },
+      });
+      await db.room.update({ where: { id: room101.id }, data: { status: "DONE", lastCompletedAt: daysFromNow(-10) } });
     }
 
     await db.organisation.update({ where: { id: org.id }, data: { jobCounter } });

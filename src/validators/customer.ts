@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sectors } from "@/lib/sector";
 
 export const propertyTypes = ["RESIDENTIAL", "COMMERCIAL", "HOTEL", "OFFICE", "HOSPITAL", "OTHER"] as const;
 
@@ -21,7 +22,23 @@ export const customerSchema = z.object({
   marketingSms: z.boolean().default(false),
 });
 
+// Sector is only on the CREATE path here -- editing it afterwards goes
+// through its own changeCustomerSectorAction (the "also change N open
+// quotes and jobs" cascade offer + its own audit entry), not the general
+// edit form, so it's deliberately not part of the plain customerSchema
+// above that updateCustomerAction still uses unchanged.
+export const customerCreateSchema = customerSchema.extend({
+  sector: z.enum(sectors),
+});
+
+export const changeCustomerSectorSchema = z.object({
+  sector: z.enum(sectors),
+  cascade: z.boolean().default(false),
+});
+
 export type CustomerInput = z.infer<typeof customerSchema>;
+export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
+export type ChangeCustomerSectorInput = z.infer<typeof changeCustomerSectorSchema>;
 export type PropertyInput = z.infer<typeof propertySchema>;
 
 export const propertyTypeLabels: Record<(typeof propertyTypes)[number], string> = {

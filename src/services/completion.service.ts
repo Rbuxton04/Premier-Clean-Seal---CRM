@@ -163,6 +163,10 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       invoiceNumber,
       customerId: job.customerId,
       jobId,
+      // The job's own sector -- Invoice is always created from a job here,
+      // so there is no "else the customer's" branch to reach in practice,
+      // but see the schema comment on Invoice.sector for the stated rule.
+      sector: job.sector,
       subtotal,
       vatApplied: vat.vatApplied,
       vatRatePercent: vat.vatRatePercent,

@@ -22,6 +22,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: { e
     scopeOfWorks: "",
     terms: "",
     warrantyMonths: org.defaultWarrantyMonths,
+    sector: "DOMESTIC" as "DOMESTIC" | "COMMERCIAL",
     lineItems: [{ description: "", quantity: 1, unit: "each", unitPrice: 0 }],
   };
 

@@ -1,4 +1,4 @@
-import type { Prisma, PaymentStatus } from "@prisma/client";
+import type { Prisma, PaymentStatus, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { renderInvoicePdfBuffer, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
@@ -11,6 +11,7 @@ export type InvoiceListItem = {
   invoiceNumber: string;
   amount: unknown;
   status: string;
+  sector: Sector;
   dueDate: Date;
   createdAt: Date;
   customer: { id: string; name: string };
@@ -26,6 +27,7 @@ export type InvoiceDetail = {
   vatAmount: unknown;
   amount: unknown;
   status: string;
+  sector: Sector;
   dueDate: Date;
   paidAt: Date | null;
   pdfUrl: string | null;
@@ -159,6 +161,13 @@ export async function softDeleteInvoice(id: string, userId: string | null): Prom
       title: `Invoice ${invoice.invoiceNumber} voided${actor ? ` by ${actor.name}` : ""}`,
     },
   });
+}
+
+/** Editable independently of the customer/job it was raised from -- see the schema comment on Invoice.sector. No cascade (unlike Customer's) since an invoice is a single already-issued financial record, not a default other records inherit. */
+export async function changeInvoiceSector(id: string, sector: Sector): Promise<{ previousSector: Sector }> {
+  const current = await db.invoice.findUniqueOrThrow({ where: { id }, select: { sector: true } });
+  await db.invoice.update({ where: { id }, data: { sector } });
+  return { previousSector: current.sector };
 }
 
 export async function restoreInvoice(id: string): Promise<void> {

@@ -30,6 +30,7 @@ function parseQuoteForm(formData: FormData) {
   return quoteFormSchema.safeParse({
     customerId: formData.get("customerId"),
     enquiryId: formData.get("enquiryId") || undefined,
+    sector: formData.get("sector") || undefined,
     scopeOfWorks: formData.get("scopeOfWorks"),
     depositAmount: formData.get("depositAmount") || undefined,
     terms: formData.get("terms") || undefined,
@@ -70,7 +71,12 @@ export async function updateQuoteAction(id: string, _prev: QuoteFormState, formD
 
   await QuoteService.updateQuote(id, parsed.data);
   const { userId, ip } = await actorContext();
-  await writeAudit({ userId, action: "UPDATE", resource: "quote", resourceId: id, before: { total: existing.total, status: existing.status }, ip });
+  await writeAudit({
+    userId, action: "UPDATE", resource: "quote", resourceId: id,
+    before: { total: existing.total, status: existing.status, sector: existing.sector },
+    after: parsed.data.sector ? { sector: parsed.data.sector } : undefined,
+    ip,
+  });
   revalidatePath(`/quotes/${id}`);
   return { ok: true, message: "Saved" };
 }

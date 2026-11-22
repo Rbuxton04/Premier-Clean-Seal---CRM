@@ -1,6 +1,7 @@
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
-import type { CustomerInput, PropertyInput } from "@/validators/customer";
+import type { CustomerInput, CustomerCreateInput, PropertyInput } from "@/validators/customer";
 
 // Hand-written detail type so the included relations (esp. tags) are always
 // present in the signature, independent of Prisma's include inference across
@@ -17,6 +18,7 @@ export type CustomerWithDetail = {
   marketingSms: boolean;
   consentAt: Date | null;
   totalSpend: unknown;
+  sector: Sector;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -46,6 +48,7 @@ export type CustomerListItem = {
   totalSpend: unknown;
   marketingEmail: boolean;
   marketingSms: boolean;
+  sector: Sector;
   tags: Array<{ id: string; name: string; colour: string }>;
   _count: { properties: number; jobs: number };
 };
@@ -96,7 +99,7 @@ export async function getCustomer(id: string): Promise<CustomerWithDetail | null
   return customer as CustomerWithDetail | null;
 }
 
-export async function createCustomer(data: CustomerInput) {
+export async function createCustomer(data: CustomerCreateInput) {
   const customer = await db.customer.create({
     data: {
       organisationId: ORG_ID,
@@ -108,6 +111,7 @@ export async function createCustomer(data: CustomerInput) {
       marketingEmail: data.marketingEmail,
       marketingSms: data.marketingSms,
       consentAt: data.marketingEmail || data.marketingSms ? new Date() : null,
+      sector: data.sector,
     },
   });
   await db.timelineEvent.create({
@@ -162,6 +166,54 @@ export async function setMarketingConsent(id: string, marketingEmail: boolean, m
     where: { id },
     data: { marketingEmail, marketingSms, consentAt: marketingEmail || marketingSms ? new Date() : null },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sector (Sector Phase 1) -- a customer's sector is only the DEFAULT for
+// new records; an existing quote/job/invoice keeps whatever sector it was
+// given and is never silently recomputed off its customer.
+// ---------------------------------------------------------------------------
+
+export type OpenRecordsCount = { quotes: number; jobs: number };
+
+/** "Open" here (and in changeCustomerSector's cascade below) means not soft-deleted and not in a closed/terminal state -- REJECTED for a quote, COMPLETED/CANCELLED for a job. Shown before the user confirms the cascade offer. */
+export async function countOpenQuotesAndJobs(customerId: string): Promise<OpenRecordsCount> {
+  const [quotes, jobs] = await Promise.all([
+    db.quote.count({ where: { customerId, deletedAt: null, status: { not: "REJECTED" } } }),
+    db.job.count({ where: { customerId, deletedAt: null, status: { notIn: ["COMPLETED", "CANCELLED"] } } }),
+  ]);
+  return { quotes, jobs };
+}
+
+export type ChangeSectorResult = { previousSector: Sector; quotesChanged: number; jobsChanged: number };
+
+/**
+ * Changes a customer's own sector. cascade additionally applies the same
+ * new sector to every currently-open quote and job (see
+ * countOpenQuotesAndJobs for "open") -- completed jobs and issued
+ * invoices are never touched, per the brief. Returns counts so the caller
+ * can audit-log exactly what changed.
+ */
+export async function changeCustomerSector(customerId: string, newSector: Sector, cascade: boolean): Promise<ChangeSectorResult> {
+  const current = await db.customer.findUniqueOrThrow({ where: { id: customerId }, select: { sector: true } });
+  await db.customer.update({ where: { id: customerId }, data: { sector: newSector } });
+
+  let quotesChanged = 0;
+  let jobsChanged = 0;
+  if (cascade && current.sector !== newSector) {
+    const quoteResult = await db.quote.updateMany({
+      where: { customerId, deletedAt: null, status: { not: "REJECTED" } },
+      data: { sector: newSector },
+    });
+    quotesChanged = quoteResult.count;
+    const jobResult = await db.job.updateMany({
+      where: { customerId, deletedAt: null, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+      data: { sector: newSector },
+    });
+    jobsChanged = jobResult.count;
+  }
+
+  return { previousSector: current.sector, quotesChanged, jobsChanged };
 }
 
 export async function addProperty(customerId: string, data: PropertyInput) {

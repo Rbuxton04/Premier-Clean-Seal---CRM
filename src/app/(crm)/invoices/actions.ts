@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
-import { requireAdmin, ForbiddenError } from "@/lib/permissions";
+import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
 import type { RecordActionResult } from "@/components/record-action-button";
+import type { Sector } from "@prisma/client";
 
 /**
  * Soft-delete ("void") is Admin-only, enforced here server-side regardless
@@ -23,6 +24,26 @@ export async function deleteInvoiceAction(id: string): Promise<RecordActionResul
     revalidatePath("/invoices");
     revalidatePath("/settings/deleted");
     return { ok: true, message: "Voided" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export type ChangeInvoiceSectorState = { ok: boolean; message: string } | null;
+
+/** The invoices list row's inline Domestic/Commercial control -- there's no dedicated invoice detail page in this app, so this is the only place it's edited. No cascade: an invoice is a single already-issued record, not a default anything else inherits. */
+export async function changeInvoiceSectorAction(id: string, sector: Sector): Promise<ChangeInvoiceSectorState> {
+  try {
+    await requirePermission("invoices", "update");
+    const result = await InvoiceService.changeInvoiceSector(id, sector);
+    const { userId, ip } = await actorContext();
+    await writeAudit({
+      userId, action: "UPDATE", resource: "invoice.sector", resourceId: id,
+      before: { sector: result.previousSector }, after: { sector }, ip,
+    });
+    revalidatePath("/invoices");
+    return { ok: true, message: "Saved" };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;

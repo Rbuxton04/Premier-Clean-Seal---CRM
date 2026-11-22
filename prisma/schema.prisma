@@ -116,6 +116,16 @@ model Permission {
   @@unique([organisationId, role, resource])
 }
 
+// Domestic vs commercial (Sector Phase 1) -- every Customer/Enquiry/Quote/
+// Job/Invoice carries one. No database default on purpose: every create
+// path must decide it explicitly (see src/lib/sector.ts's
+// mapPropertyTypeToSector, the one pure function both the backfill SQL and
+// every live create path use), and tsc lists every path that doesn't.
+enum Sector {
+  DOMESTIC
+  COMMERCIAL
+}
+
 // ---------------------------------------------------------------------------
 // Customers & properties
 // ---------------------------------------------------------------------------
@@ -133,6 +143,11 @@ model Customer {
   marketingSms   Boolean @default(false)
   consentAt      DateTime?
   totalSpend     Decimal @default(0) @db.Decimal(12, 2)
+  // The DEFAULT for new records on this customer only -- a customer can
+  // have both kinds of work (e.g. a landlord who also manages a commercial
+  // block), so each Enquiry/Quote/Job/Invoice carries its own sector too
+  // and can differ from this one. See src/lib/sector.ts.
+  sector         Sector
 
   properties     Property[]
   enquiries      Enquiry[]
@@ -155,6 +170,7 @@ model Customer {
   anonymisedAt DateTime? // set by the GDPR "erase" action; personal fields are scrubbed at that point
 
   @@index([organisationId, name])
+  @@index([organisationId, sector])
 }
 
 model Tag {
@@ -290,6 +306,10 @@ model Enquiry {
   addressText      String
   postcode         String
   propertyType     PropertyType
+  // From propertyType via mapPropertyTypeToSector (src/lib/sector.ts) at
+  // creation -- editable afterwards, independent of the linked customer's
+  // own sector (which is only ever a default for a NEW record).
+  sector           Sector
   workTypes        WorkType[]
   description      String
   preferredContact ContactMethod @default(PHONE)
@@ -311,6 +331,7 @@ model Enquiry {
   updatedAt DateTime @updatedAt
 
   @@index([organisationId, stage, kanbanOrder])
+  @@index([organisationId, sector])
 }
 
 model AIAnalysis {
@@ -353,6 +374,9 @@ model Quote {
   customer       Customer    @relation(fields: [customerId], references: [id])
   enquiryId      String?
   enquiry        Enquiry?    @relation(fields: [enquiryId], references: [id])
+  // The enquiry's sector if there is one, else the customer's, at creation
+  // -- editable afterwards. See src/lib/sector.ts.
+  sector         Sector
   status         QuoteStatus @default(DRAFT)
   scopeOfWorks   String
   subtotal       Decimal     @db.Decimal(12, 2)
@@ -377,6 +401,8 @@ model Quote {
   // Soft delete — mirrors Customer.deletedAt / Job.deletedAt.
   deletedAt      DateTime?
   deletedById    String?
+
+  @@index([organisationId, sector])
 }
 
 model QuoteLineItem {
@@ -426,6 +452,11 @@ model Job {
   technicianId   String?
   technician     User?     @relation(fields: [technicianId], references: [id])
 
+  // The quote's sector if converted from one, else the property-type
+  // mapping, else the customer's, at creation -- always COMMERCIAL for a
+  // job created from hotel room visits. Editable afterwards. See
+  // src/lib/sector.ts.
+  sector         Sector
   status         JobStatus     @default(BOOKED)
   scheduledStart DateTime?
   scheduledEnd   DateTime?
@@ -469,6 +500,7 @@ model Job {
   updatedAt DateTime @updatedAt
 
   @@index([organisationId, status, scheduledStart])
+  @@index([organisationId, sector])
 }
 
 // ---------------------------------------------------------------------------
@@ -638,6 +670,12 @@ model Invoice {
   customer       Customer      @relation(fields: [customerId], references: [id])
   jobId          String?       @unique
   job            Job?          @relation(fields: [jobId], references: [id])
+  // The job's sector if there is one, else the customer's, at creation --
+  // editable afterwards. No (organisationId, sector) index here, unlike
+  // the other four -- Invoice has no organisationId column of its own (see
+  // the comment at the top of invoice.service.ts); tenancy is scoped
+  // through the customer relation instead.
+  sector         Sector
   subtotal       Decimal       @db.Decimal(12, 2)
   vatApplied     Boolean       @default(false)
   vatRatePercent Decimal       @default(0) @db.Decimal(5, 2)

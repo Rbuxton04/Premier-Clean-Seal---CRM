@@ -9,6 +9,7 @@ import { isSupabaseStorageConfigured } from "@/lib/storage/supabase";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { Button } from "@/components/ui/button";
 import { workTypeLabels, contactMethodLabels, priorityLabels, enquiryStageLabels } from "@/validators/enquiry";
 import { propertyTypeLabels } from "@/validators/customer";
@@ -41,6 +42,7 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl font-semibold tracking-tight">{enquiry.name}</h1>
+          <SectorBadge sector={enquiry.sector} />
           <Badge variant="secondary">{enquiryStageLabels[enquiry.stage as keyof typeof enquiryStageLabels]}</Badge>
           <Badge variant="outline">{priorityLabels[enquiry.priority as keyof typeof priorityLabels]} priority</Badge>
         </div>
@@ -133,6 +135,7 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
                 priority={enquiry.priority}
                 assignedToId={enquiry.assignedToId}
                 estimatedValue={enquiry.estimatedValue}
+                sector={enquiry.sector}
                 assignees={assignees}
               />
             </CardContent>

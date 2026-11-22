@@ -1,7 +1,8 @@
-import type { JobStatus } from "@prisma/client";
+import type { JobStatus, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
+import { mapPropertyTypeToSector } from "@/lib/sector";
 import type { JobFormInput, JobUpdateInput } from "@/validators/job";
 
 // Explicit hand-written return types — see the Prisma typing note in
@@ -13,6 +14,7 @@ export type JobListItem = {
   scheduledStart: Date | null;
   price: unknown;
   paymentStatus: string;
+  sector: Sector;
   customer: { id: string; name: string };
   property: { id: string; postcode: string } | null;
   technician: { id: string; name: string } | null;
@@ -31,6 +33,7 @@ export type JobDetail = {
   depositPaid: unknown;
   balanceDue: unknown;
   paymentStatus: string;
+  sector: Sector;
   notes: string | null;
   internalNotes: string | null;
   completionNotes: string | null;
@@ -68,7 +71,8 @@ export type CustomerForJobPicker = {
   id: string;
   name: string;
   company: string | null;
-  properties: Array<{ id: string; addressLine1: string; postcode: string }>;
+  sector: Sector;
+  properties: Array<{ id: string; addressLine1: string; postcode: string; propertyType: string }>;
 };
 
 export type CalendarJobItem = {
@@ -80,6 +84,7 @@ export type CalendarJobItem = {
   technicianId: string | null;
   price: unknown;
   isExternal: boolean | null;
+  sector: Sector;
   customer: { id: string; name: string };
   property: { id: string; postcode: string; latitude: number | null; longitude: number | null } | null;
 };
@@ -136,7 +141,10 @@ export async function listTechnicians(): Promise<TechnicianOption[]> {
 export async function listCustomersForJobPicker(): Promise<CustomerForJobPicker[]> {
   return db.customer.findMany({
     where: { organisationId: ORG_ID, deletedAt: null },
-    select: { id: true, name: true, company: true, properties: { where: { deletedAt: null }, select: { id: true, addressLine1: true, postcode: true } } },
+    select: {
+      id: true, name: true, company: true, sector: true,
+      properties: { where: { deletedAt: null }, select: { id: true, addressLine1: true, postcode: true, propertyType: true } },
+    },
     orderBy: { name: "asc" },
   });
 }
@@ -161,10 +169,20 @@ export async function listCalendarData(
   return { technicians, scheduled: scheduled as CalendarJobItem[], unscheduled: unscheduled as CalendarJobItem[] };
 }
 
+/** The property's type (mapped), else the customer's sector directly -- see the schema comment on Job.sector. Shared by createJob's fallback and anywhere else that needs the same "no quote, no room visits" default. */
+async function resolveJobSectorFromPropertyOrCustomer(customerId: string, propertyId: string | null | undefined): Promise<Sector> {
+  const customer = await db.customer.findUniqueOrThrow({ where: { id: customerId }, select: { sector: true } });
+  if (!propertyId) return customer.sector;
+  const property = await db.property.findUnique({ where: { id: propertyId }, select: { propertyType: true } });
+  if (!property) return customer.sector;
+  return mapPropertyTypeToSector(property.propertyType, customer.sector);
+}
+
 export async function createJob(data: JobFormInput): Promise<{ id: string }> {
   const jobNumber = await nextDocumentNumber(ORG_ID, "job");
   const price = data.price;
   const depositPaid = data.depositPaid ?? 0;
+  const sector = data.sector ?? (await resolveJobSectorFromPropertyOrCustomer(data.customerId, data.propertyId));
 
   const job = await db.job.create({
     data: {
@@ -173,6 +191,7 @@ export async function createJob(data: JobFormInput): Promise<{ id: string }> {
       customerId: data.customerId,
       propertyId: data.propertyId || null,
       technicianId: data.technicianId || null,
+      sector,
       status: "BOOKED",
       scheduledStart: data.scheduledStart ?? null,
       price,
@@ -209,6 +228,7 @@ export async function updateJob(id: string, data: JobUpdateInput): Promise<void>
       notes: data.notes,
       internalNotes: data.internalNotes,
       isExternal: data.isExternal,
+      sector: data.sector,
     },
   });
 
@@ -311,6 +331,7 @@ export async function convertQuoteToJob(quoteId: string): Promise<ConvertToJobRe
       customerId: quote.customerId,
       propertyId: quote.enquiry?.propertyId ?? null,
       quoteId: quote.id,
+      sector: quote.sector,
       status: "BOOKED",
       price,
       // Deposit collection is a Stripe stub (M4) — nothing has actually been

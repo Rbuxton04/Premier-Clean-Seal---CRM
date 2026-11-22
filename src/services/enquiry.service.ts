@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Sector } from "@prisma/client";
 import { ORG_ID } from "@/lib/settings";
 import { getFileUrl } from "@/lib/storage/supabase";
+import { mapPropertyTypeToSector } from "@/lib/sector";
 import { enquiryStageLabels, enquiryStages, type EnquiryFieldsInput, type PublicEnquiryInput } from "@/validators/enquiry";
 import type { propertyTypes } from "@/validators/customer";
 
@@ -23,6 +24,7 @@ export type EnquiryCardItem = {
   name: string;
   company: string | null;
   postcode: string;
+  sector: Sector;
   stage: string;
   priority: string;
   kanbanOrder: number;
@@ -44,6 +46,7 @@ export type EnquiryDetail = {
   addressText: string;
   postcode: string;
   propertyType: string;
+  sector: Sector;
   workTypes: string[];
   description: string;
   preferredContact: string;
@@ -136,6 +139,10 @@ export async function createPublicEnquiry(data: PublicEnquiryInput): Promise<{ i
       addressText: data.addressText,
       postcode: data.postcode,
       propertyType: data.propertyType,
+      // No customer linked yet at this point (the public form never shows
+      // the word "sector") -- an OTHER property type falls back to
+      // DOMESTIC, same as mapPropertyTypeToSector's own fallback.
+      sector: mapPropertyTypeToSector(data.propertyType),
       workTypes: data.workTypes,
       description: data.description,
       preferredContact: data.preferredContact,
@@ -192,6 +199,7 @@ export async function updateEnquiryFields(id: string, data: EnquiryFieldsInput) 
       priority: data.priority,
       assignedToId: data.assignedToId || null,
       estimatedValue: data.estimatedValue,
+      sector: data.sector,
     },
   });
 }
@@ -260,6 +268,10 @@ export async function convertToNewCustomer(enquiryId: string): Promise<{ custome
         company: enquiry.company,
         phone: enquiry.phone,
         email: enquiry.email,
+        // The enquiry's own sector (already resolved from its property type
+        // at creation) -- "created from an enquiry with a commercial type"
+        // in the brief's new-customer-defaults rule.
+        sector: enquiry.sector,
       },
     });
     await tx.timelineEvent.create({

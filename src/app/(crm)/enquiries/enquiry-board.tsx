@@ -21,6 +21,7 @@ import { cn, formatGBP } from "@/lib/utils";
 import { enquiryStages, enquiryStageLabels, priorityDotClass } from "@/validators/enquiry";
 import type { EnquiryCardItem } from "@/services/enquiry.service";
 import { moveEnquiryAction } from "./actions";
+import { SectorBadge } from "@/components/sector-badge";
 
 function ageLabel(date: Date | string) {
   const ms = Date.now() - new Date(date).getTime();
@@ -40,7 +41,10 @@ function EnquiryCard({ enquiry }: { enquiry: EnquiryCardItem }) {
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
       <Link href={`/enquiries/${enquiry.id}`} className="block rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:shadow">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium">{enquiry.name}</p>
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            <SectorBadge sector={enquiry.sector} />
+            {enquiry.name}
+          </p>
           <span
             className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", priorityDotClass[enquiry.priority as keyof typeof priorityDotClass])}
             title={enquiry.priority}

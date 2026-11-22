@@ -7,6 +7,7 @@ import * as EnquiryService from "@/services/enquiry.service";
 import * as AiService from "@/services/ai.service";
 import type { RunAnalysisResult } from "@/services/ai.service";
 import type { RecordActionResult } from "@/components/record-action-button";
+import { writeAudit, actorContext } from "@/lib/audit";
 
 export async function moveEnquiryAction(id: string, stage: string, index: number) {
   if (!(enquiryStages as readonly string[]).includes(stage)) throw new Error("Invalid stage");
@@ -28,11 +29,20 @@ export async function updateEnquiryFieldsAction(id: string, _prev: FieldsFormSta
     priority: formData.get("priority") || undefined,
     assignedToId: formData.get("assignedToId") || undefined,
     estimatedValue: formData.get("estimatedValue") || undefined,
+    sector: formData.get("sector") || undefined,
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
+  const before = parsed.data.sector ? await EnquiryService.getEnquiry(id) : null;
   const { stage, ...fields } = parsed.data;
   await EnquiryService.updateEnquiryFields(id, fields);
+  if (before && parsed.data.sector && before.sector !== parsed.data.sector) {
+    const { userId, ip } = await actorContext();
+    await writeAudit({
+      userId, action: "UPDATE", resource: "enquiry.sector", resourceId: id,
+      before: { sector: before.sector }, after: { sector: parsed.data.sector }, ip,
+    });
+  }
   if (stage) {
     const current = await EnquiryService.getEnquiry(id);
     if (current && current.stage !== stage) {

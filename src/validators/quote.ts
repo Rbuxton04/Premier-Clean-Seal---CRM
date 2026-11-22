@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sectors } from "@/lib/sector";
 
 export const quoteStatuses = ["DRAFT", "SENT", "VIEWED", "APPROVED", "REJECTED", "EXPIRED"] as const;
 
@@ -31,6 +32,10 @@ export type LineItemInput = z.infer<typeof lineItemSchema>;
 export const quoteFormSchema = z.object({
   customerId: z.string().min(1, "Select a customer"),
   enquiryId: z.string().optional(),
+  // Optional: the builder always submits one, but createQuote falls back
+  // to computing it (enquiry's sector, else the customer's) when it's
+  // missing -- see the comment there.
+  sector: z.enum(sectors).optional(),
   scopeOfWorks: z.string().min(1, "Scope of works is required"),
   depositAmount: z.coerce.number().nonnegative().optional(),
   terms: z.string().optional(),

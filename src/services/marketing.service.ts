@@ -6,6 +6,7 @@ import { isAiConfigured, getAiProvider } from "@/lib/ai";
 import { isEmailConfigured, sendMarketingEmail } from "@/lib/messaging/email";
 import { isSmsConfigured, sendSms } from "@/lib/messaging/sms";
 import { appUrl } from "@/lib/url";
+import { mapPropertyTypeToSector } from "@/lib/sector";
 import { applicationAreaLabels } from "@/validators/completion";
 import {
   marketingToneLabels,
@@ -521,6 +522,7 @@ export async function createRebookingEnquiry(
       addressText: property.addressLine1,
       postcode: property.postcode,
       propertyType: property.propertyType,
+      sector: mapPropertyTypeToSector(property.propertyType, customer.sector),
       workTypes: data.workTypes,
       description: data.description,
       preferredContact: "PHONE",

@@ -12,6 +12,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { quoteUnits } from "@/validators/quote";
 import { createQuoteAction, updateQuoteAction, type QuoteFormState } from "./actions";
 import { QuotePreview } from "./quote-preview";
+import { sectors, sectorLabels, type Sector } from "@/lib/sector";
 
 type Row = { key: string; description: string; quantity: number; unit: string; unitPrice: number };
 
@@ -50,7 +51,7 @@ export function QuoteBuilder({
   quoteNumber?: string;
   /** Set when this quote is being created from a measuring-tool takeoff -- see createQuoteAction, which links the takeoff to the new quote once created. */
   takeoffId?: string;
-  customers: Array<{ id: string; name: string; company: string | null }>;
+  customers: Array<{ id: string; name: string; company: string | null; sector: Sector }>;
   products: Array<{ id: string; manufacturer: string; name: string; colour: string }>;
   org: { vatRegistered: boolean; vatRatePercent: number; defaultWarrantyMonths: number };
   initial: {
@@ -60,6 +61,7 @@ export function QuoteBuilder({
     terms: string;
     warrantyMonths: number;
     depositAmount?: number;
+    sector: Sector;
     lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number }>;
   };
 }) {
@@ -68,6 +70,10 @@ export function QuoteBuilder({
 
   const [customerId, setCustomerId] = useState(initial.customerId);
   const [scopeOfWorks, setScopeOfWorks] = useState(initial.scopeOfWorks);
+  const [sector, setSector] = useState<Sector>(initial.sector);
+  // Once the user picks a sector explicitly, stop silently overwriting it
+  // when they change the customer -- their choice wins.
+  const [sectorTouched, setSectorTouched] = useState(false);
   const [terms, setTerms] = useState(initial.terms);
   const [warrantyMonths, setWarrantyMonths] = useState(initial.warrantyMonths);
   const [depositAmount, setDepositAmount] = useState(initial.depositAmount ?? 0);
@@ -131,6 +137,10 @@ export function QuoteBuilder({
               onSelect={(opt) => {
                 setCustomerText(opt.label);
                 setCustomerId(opt.value);
+                if (!sectorTouched) {
+                  const picked = customers.find((c) => c.id === opt.value);
+                  if (picked) setSector(picked.sector);
+                }
               }}
             />
             {state?.errors?.customerId && <p className="text-xs text-destructive">{state.errors.customerId}</p>}
@@ -141,6 +151,22 @@ export function QuoteBuilder({
             <p className="text-sm">{selectedCustomer ? selectedCustomer.name : "—"}</p>
           </div>
         )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="sector">Sector</Label>
+          <Select
+            id="sector"
+            name="sector"
+            value={sector}
+            onChange={(e) => {
+              setSector(e.target.value as Sector);
+              setSectorTouched(true);
+            }}
+            className="w-40"
+          >
+            {sectors.map((s) => <option key={s} value={s}>{sectorLabels[s]}</option>)}
+          </Select>
+        </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="scopeOfWorks">Scope of works *</Label>

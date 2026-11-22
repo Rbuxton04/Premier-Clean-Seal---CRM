@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { customerSchema, propertySchema } from "@/validators/customer";
+import { customerSchema, customerCreateSchema, changeCustomerSectorSchema, propertySchema } from "@/validators/customer";
 import { workLogSchema } from "@/validators/work-log";
 import { sendPortalLinkSchema } from "@/validators/portal";
 import * as CustomerService from "@/services/customer.service";
@@ -21,7 +21,7 @@ function fieldErrors(e: import("zod").ZodError) {
 }
 
 export async function createCustomerAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = customerSchema.safeParse({
+  const parsed = customerCreateSchema.safeParse({
     name: formData.get("name"),
     company: formData.get("company") || undefined,
     phone: formData.get("phone") || undefined,
@@ -29,6 +29,7 @@ export async function createCustomerAction(_prev: FormState, formData: FormData)
     notes: formData.get("notes") || undefined,
     marketingEmail: formData.get("marketingEmail") === "on",
     marketingSms: formData.get("marketingSms") === "on",
+    sector: formData.get("sector") || "DOMESTIC",
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
@@ -65,6 +66,55 @@ export async function updateCustomerAction(id: string, _prev: FormState, formDat
   });
   revalidatePath(`/customers/${id}`);
   return { ok: true, message: "Customer updated" };
+}
+
+export type OpenRecordsState = { quotes: number; jobs: number } | null;
+
+/** Backs the sector control's cascade-offer checkbox -- counts BEFORE the user commits to anything, so "also change N open quotes and jobs" shows a real number. */
+export async function countOpenQuotesAndJobsAction(customerId: string): Promise<OpenRecordsState> {
+  return CustomerService.countOpenQuotesAndJobs(customerId);
+}
+
+export type ChangeSectorState = { ok: boolean; message: string } | null;
+
+/**
+ * The customer detail page's Domestic/Commercial control. cascade (from
+ * the "also change N open quotes and jobs" checkbox) applies the same
+ * change to every currently-open quote/job too -- completed jobs and
+ * issued invoices are never touched. Every change writes its own audit
+ * entry; a cascade additionally logs how many quotes/jobs it touched.
+ */
+export async function changeCustomerSectorAction(customerId: string, _prev: ChangeSectorState, formData: FormData): Promise<ChangeSectorState> {
+  const parsed = changeCustomerSectorSchema.safeParse({
+    sector: formData.get("sector"),
+    cascade: formData.get("cascade") === "on",
+  });
+  if (!parsed.success) return { ok: false, message: "Please pick Domestic or Commercial." };
+
+  const result = await CustomerService.changeCustomerSector(customerId, parsed.data.sector, parsed.data.cascade);
+  const { userId, ip } = await actorContext();
+  await writeAudit({
+    userId,
+    action: "UPDATE",
+    resource: "customer.sector",
+    resourceId: customerId,
+    before: { sector: result.previousSector },
+    after: { sector: parsed.data.sector, cascadedQuotes: result.quotesChanged, cascadedJobs: result.jobsChanged },
+    ip,
+  });
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath("/customers");
+  if (result.quotesChanged > 0) revalidatePath("/quotes");
+  if (result.jobsChanged > 0) {
+    revalidatePath("/jobs");
+    revalidatePath("/calendar");
+    revalidatePath("/map");
+  }
+
+  const cascadeNote = parsed.data.cascade && (result.quotesChanged > 0 || result.jobsChanged > 0)
+    ? ` (${result.quotesChanged} quote${result.quotesChanged === 1 ? "" : "s"}, ${result.jobsChanged} job${result.jobsChanged === 1 ? "" : "s"} updated too)`
+    : "";
+  return { ok: true, message: `Sector set to ${parsed.data.sector === "COMMERCIAL" ? "Commercial" : "Domestic"}${cascadeNote}.` };
 }
 
 export async function addPropertyAction(customerId: string, _prev: FormState, formData: FormData): Promise<FormState> {

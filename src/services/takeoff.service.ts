@@ -1,4 +1,4 @@
-import type { TakeoffMeasurementType, TakeoffItemKind } from "@prisma/client";
+import type { TakeoffMeasurementType, TakeoffItemKind, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { getFileUrl } from "@/lib/storage/supabase";
@@ -526,6 +526,7 @@ export type TakeoffQuoteDraft = {
   scopeOfWorks: string;
   terms: string;
   warrantyMonths: number;
+  sector: Sector;
   lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number }>;
 };
 
@@ -545,11 +546,16 @@ export async function buildDraftFromTakeoff(takeoffId: string): Promise<TakeoffQ
         : { description: i.name, quantity: i.totalMetres, unit: "m", unitPrice: Number(i.pricePerMetre) }
     );
 
+  const customerSector = takeoff.customerId
+    ? (await db.customer.findUnique({ where: { id: takeoff.customerId }, select: { sector: true } }))?.sector
+    : null;
+
   return {
     customerId: takeoff.customerId ?? "",
     scopeOfWorks: `Sealant works per the ${takeoff.name} plan takeoff.`,
     terms: "",
     warrantyMonths: org.defaultWarrantyMonths,
+    sector: customerSector ?? "DOMESTIC",
     lineItems: lineItems.length > 0 ? lineItems : [{ description: takeoff.name, quantity: 1, unit: "each", unitPrice: 0 }],
   };
 }

@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 type Defaults = {
   name?: string; company?: string; phone?: string; email?: string;
-  notes?: string; marketingEmail?: boolean; marketingSms?: boolean;
+  notes?: string; marketingEmail?: boolean; marketingSms?: boolean; sector?: "DOMESTIC" | "COMMERCIAL";
 };
 
 function Submit({ label }: { label: string }) {
@@ -43,6 +43,22 @@ export function CustomerForm({ mode, id, defaults = {} }: { mode: "create" | "ed
           {state?.errors?.email && <p className="text-xs text-destructive">{state.errors.email}</p>}
         </div>
       </div>
+      {mode === "create" && (
+        <div className="space-y-1.5">
+          <Label>Sector</Label>
+          <div className="flex gap-4 text-sm">
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="sector" value="DOMESTIC" defaultChecked={defaults.sector !== "COMMERCIAL"} className="accent-[#3C2263]" />
+              Domestic
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="sector" value="COMMERCIAL" defaultChecked={defaults.sector === "COMMERCIAL"} className="accent-[#3C2263]" />
+              Commercial
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">The default for new quotes/jobs on this customer -- each can still be changed on its own.</p>
+        </div>
+      )}
       <div className="space-y-1.5">
         <Label htmlFor="notes">Notes</Label>
         <Textarea id="notes" name="notes" defaultValue={defaults.notes} placeholder="Anything useful to remember about this customer…" />

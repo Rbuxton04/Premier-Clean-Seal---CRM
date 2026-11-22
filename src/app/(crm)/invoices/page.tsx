@@ -12,6 +12,7 @@ import type { InvoiceListItem } from "@/services/invoice.service";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole } from "@/lib/permissions";
 import { DeleteInvoiceButton } from "./delete-invoice-button";
+import { InvoiceSectorCell } from "./invoice-sector-cell";
 import { InvoiceFilters } from "./invoice-filters";
 import { invoicePeriodPresets, resolveInvoicePeriod, type InvoicePeriodPreset } from "./invoice-period";
 
@@ -94,6 +95,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
                 <TableHead>Due date</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Sector</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -111,6 +113,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
                   <TableCell className="text-right">{formatGBP(Number(inv.amount))}</TableCell>
                   <TableCell>
                     <Badge variant="outline">{paymentStatusLabels[inv.status as keyof typeof paymentStatusLabels] ?? inv.status}</Badge>
+                  </TableCell>
+                  <TableCell>
+                    <InvoiceSectorCell invoiceId={inv.id} sector={inv.sector} />
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-2">

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
+import { SectorBadge } from "@/components/sector-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { formatGBP } from "@/lib/utils";
@@ -83,9 +84,12 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
                   return (
                     <TableRow key={q.id} className="cursor-pointer">
                       <TableCell>
-                        <Link href={`/quotes/${q.id}`} className="font-medium text-primary hover:underline">
-                          {q.quoteNumber}
-                        </Link>
+                        <span className="inline-flex items-center gap-1.5">
+                          <SectorBadge sector={q.sector} />
+                          <Link href={`/quotes/${q.id}`} className="font-medium text-primary hover:underline">
+                            {q.quoteNumber}
+                          </Link>
+                        </span>
                       </TableCell>
                       <TableCell>
                         {q.customer.name}

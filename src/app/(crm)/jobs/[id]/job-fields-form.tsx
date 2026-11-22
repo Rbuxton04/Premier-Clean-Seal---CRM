@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { updateJobAction, type JobFormState } from "../actions";
 import { jobStatuses, jobStatusLabels } from "@/validators/job";
+import { sectors, sectorLabels, type Sector } from "@/lib/sector";
 
 function toDateInputValue(d: Date | string | null) {
   if (!d) return "";
@@ -30,6 +31,7 @@ export function JobFieldsForm({
   notes,
   internalNotes,
   isExternal,
+  sector,
   technicians,
   showFinancials = true,
 }: {
@@ -43,6 +45,7 @@ export function JobFieldsForm({
   notes: string | null;
   internalNotes: string | null;
   isExternal: boolean | null;
+  sector: Sector;
   technicians: Array<{ id: string; name: string }>;
   showFinancials?: boolean;
 }) {
@@ -83,6 +86,14 @@ export function JobFieldsForm({
           <div className="space-y-1.5">
             <Label htmlFor="depositPaid">Deposit paid (£)</Label>
             <Input id="depositPaid" name="depositPaid" type="number" min="0" step="0.01" defaultValue={depositPaid != null ? Number(depositPaid) : ""} />
+          </div>
+        )}
+        {showFinancials && (
+          <div className="space-y-1.5">
+            <Label htmlFor="sector">Sector</Label>
+            <Select id="sector" name="sector" defaultValue={sector}>
+              {sectors.map((s) => <option key={s} value={s}>{sectorLabels[s]}</option>)}
+            </Select>
           </div>
         )}
       </div>
