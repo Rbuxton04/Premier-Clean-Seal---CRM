@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { jobStatusLabels } from "@/validators/job";
+import { sectorColours, sectorLabels, type Sector } from "@/lib/sector";
 import type { MapJobItem } from "@/services/map.service";
 import type { TechnicianOption } from "@/services/job.service";
 import type { PlanRouteResult } from "@/services/route.service";
@@ -43,6 +44,11 @@ function colorForTechnician(technicianId: string | null, technicians: Technician
   if (!technicianId) return "#58606B";
   const idx = technicians.findIndex((t) => t.id === technicianId);
   return TECH_PALETTE[idx >= 0 ? idx % TECH_PALETTE.length : 0];
+}
+
+type PinColourMode = "status" | "technician" | "sector";
+function colorForSector(sector: Sector): string {
+  return sectorColours[sector].hex;
 }
 
 function escapeHtml(value: string): string {
@@ -82,6 +88,11 @@ export function MapView({
   const [regeocoding, setRegeocoding] = useState(false);
   const [regeocodeSummary, setRegeocodeSummary] = useState<string | null>(null);
   const [homeAddress, setHomeAddress] = useState(technicianHomeAddress);
+  // null = not yet explicitly chosen -- keeps today's default (status when
+  // one technician is selected, technician when viewing everyone) until the
+  // user picks a mode themselves (Sector Phase 1, section 4).
+  const [colourModeChoice, setColourModeChoice] = useState<PinColourMode | null>(null);
+  const colourMode: PinColourMode = colourModeChoice ?? (selectedTechnicianId ? "status" : "technician");
 
   useEffect(() => setHomeAddress(technicianHomeAddress), [technicianHomeAddress]);
 
@@ -203,9 +214,12 @@ export function MapView({
         const lat = job.property?.latitude;
         const lng = job.property?.longitude;
         if (lat == null || lng == null) continue;
-        const color = selectedTechnicianId
-          ? STATUS_COLORS[job.status] ?? "#58606B"
-          : colorForTechnician(job.technician?.id ?? null, technicians);
+        const color =
+          colourMode === "sector"
+            ? colorForSector(job.sector)
+            : colourMode === "status"
+              ? STATUS_COLORS[job.status] ?? "#58606B"
+              : colorForTechnician(job.technician?.id ?? null, technicians);
 
         const popupHtml = `
           <div style="font-family:Inter,system-ui,sans-serif;font-size:13px;line-height:1.5;">
@@ -242,7 +256,7 @@ export function MapView({
     return () => {
       cancelled = true;
     };
-  }, [jobs, mapReady, selectedTechnicianId, technicians]);
+  }, [jobs, mapReady, selectedTechnicianId, technicians, colourMode]);
 
   // Draw the optimised route line + numbered stop markers when a plan exists.
   useEffect(() => {
@@ -364,16 +378,23 @@ export function MapView({
             ))}
           </Select>
         )}
-        {selectedTechnicianId && (
-          <span className="text-xs text-muted-foreground">
-            Pins coloured by status. {jobs.length} job{jobs.length === 1 ? "" : "s"} today.
-          </span>
-        )}
-        {!selectedTechnicianId && (
-          <span className="text-xs text-muted-foreground">
-            Pins coloured by technician. {jobs.length} job{jobs.length === 1 ? "" : "s"} today.
-          </span>
-        )}
+        <div className="flex items-center gap-1 rounded-full border p-0.5 text-xs">
+          {(["status", "technician", "sector"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setColourModeChoice(mode)}
+              className={`rounded-full px-2 py-1 font-medium capitalize transition-colors ${
+                colourMode === mode ? "bg-brand-plum text-white" : "text-muted-foreground hover:bg-accent"
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted-foreground">
+          Pins coloured by {colourMode}. {jobs.length} job{jobs.length === 1 ? "" : "s"} today.
+        </span>
         {canRegeocode && (
           <Button size="sm" variant="outline" onClick={handleRegeocode} disabled={regeocoding} className="ml-auto">
             {regeocoding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wrench className="h-3.5 w-3.5" />}
@@ -433,15 +454,45 @@ export function MapView({
           )}
 
           <div className="hidden lg:block">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status key</p>
-            <div className="space-y-1 text-xs">
-              {Object.entries(STATUS_COLORS).map(([status, color]) => (
-                <div key={status} className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
-                  {jobStatusLabels[status as keyof typeof jobStatusLabels] ?? status}
+            {colourMode === "status" && (
+              <>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status key</p>
+                <div className="space-y-1 text-xs">
+                  {Object.entries(STATUS_COLORS).map(([status, color]) => (
+                    <div key={status} className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+                      {jobStatusLabels[status as keyof typeof jobStatusLabels] ?? status}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
+            {colourMode === "technician" && (
+              <>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Technician key</p>
+                <div className="space-y-1 text-xs">
+                  {technicians.map((t) => (
+                    <div key={t.id} className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorForTechnician(t.id, technicians) }} />
+                      {t.name}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {colourMode === "sector" && (
+              <>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sector key</p>
+                <div className="space-y-1 text-xs">
+                  {(["DOMESTIC", "COMMERCIAL"] as const).map((sector) => (
+                    <div key={sector} className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorForSector(sector) }} />
+                      {sectorLabels[sector]}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

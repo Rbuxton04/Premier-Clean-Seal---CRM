@@ -30,6 +30,12 @@ export const sectorColours: Record<Sector, { textClass: string; bgClass: string;
   },
 };
 
+/** Full bordered block styling (background + border + text), matching jobStatusBlockClass's own convention in validators/job.ts -- used by the calendar's "colour by sector" mode. */
+export const sectorBlockClass: Record<Sector, string> = {
+  DOMESTIC: "bg-teal-100 border-teal-300 text-teal-900 dark:bg-teal-900/30 dark:border-teal-700 dark:text-teal-200",
+  COMMERCIAL: "bg-orange-100 border-orange-300 text-orange-900 dark:bg-orange-900/30 dark:border-orange-700 dark:text-orange-200",
+};
+
 const COMMERCIAL_PROPERTY_TYPES: readonly PropertyType[] = ["COMMERCIAL", "HOTEL", "OFFICE", "HOSPITAL"];
 
 /**
