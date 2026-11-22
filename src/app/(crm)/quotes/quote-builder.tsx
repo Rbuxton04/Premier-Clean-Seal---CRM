@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ export function QuoteBuilder({
   org,
   initial,
   takeoffId,
+  sectorDefaults,
 }: {
   mode: "create" | "edit";
   quoteId?: string;
@@ -54,6 +55,8 @@ export function QuoteBuilder({
   customers: Array<{ id: string; name: string; company: string | null; sector: Sector }>;
   products: Array<{ id: string; manufacturer: string; name: string; colour: string }>;
   org: { vatRegistered: boolean; vatRatePercent: number; defaultWarrantyMonths: number };
+  /** Sector Phase 1, section 5 -- only the two fields this form prefills from; invoice days/warranty/reminder/marketing-enabled live server-side only. */
+  sectorDefaults: Record<Sector, { quoteTerms: string | null; depositPercent: number | null }>;
   initial: {
     customerId: string;
     enquiryId?: string;
@@ -75,11 +78,25 @@ export function QuoteBuilder({
   // when they change the customer -- their choice wins.
   const [sectorTouched, setSectorTouched] = useState(false);
   const [terms, setTerms] = useState(initial.terms);
+  const [termsTouched, setTermsTouched] = useState(false);
+  const [pendingTermsSwap, setPendingTermsSwap] = useState<{ sector: Sector; terms: string } | null>(null);
   const [warrantyMonths, setWarrantyMonths] = useState(initial.warrantyMonths);
   const [depositAmount, setDepositAmount] = useState(initial.depositAmount ?? 0);
+  const [depositTouched, setDepositTouched] = useState(false);
   const [rows, setRows] = useState<Row[]>(() =>
     initial.lineItems.length > 0 ? initial.lineItems.map((i) => newRow(i)) : [newRow()]
   );
+
+  // Sector Phase 1, section 5 -- a brand new quote with no terms typed yet
+  // prefills from the starting sector's default, once, on mount. Nothing
+  // to "offer" here (there's nothing to lose): the swap offer only kicks
+  // in once the user later switches sector with real content in the box.
+  useEffect(() => {
+    if (mode !== "create") return;
+    const d = sectorDefaults[sector].quoteTerms;
+    if (d && !terms) setTerms(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const customerOptions: ComboboxOption[] = customers.map((c) => ({
     value: c.id,
@@ -112,6 +129,17 @@ export function QuoteBuilder({
 
   const subtotal = useMemo(() => +rows.reduce((sum, r) => sum + r.quantity * r.unitPrice, 0).toFixed(2), [rows]);
   const totals = useMemo(() => computeTotals(subtotal, org), [subtotal, org]);
+
+  // Sector Phase 1, section 5 -- deposit prefill tracks the sector's
+  // deposit % of the running total until the user types into the deposit
+  // field themselves, same "reactive until touched" pattern as the sector
+  // select auto-following the picked customer above.
+  useEffect(() => {
+    if (mode !== "create" || depositTouched) return;
+    const pct = sectorDefaults[sector].depositPercent;
+    if (pct == null) return;
+    setDepositAmount(+((totals.total * pct) / 100).toFixed(2));
+  }, [mode, depositTouched, sector, totals.total, sectorDefaults]);
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -159,8 +187,21 @@ export function QuoteBuilder({
             name="sector"
             value={sector}
             onChange={(e) => {
-              setSector(e.target.value as Sector);
+              const newSector = e.target.value as Sector;
+              setSector(newSector);
               setSectorTouched(true);
+              if (!termsTouched) {
+                const newDefault = sectorDefaults[newSector].quoteTerms;
+                if (!newDefault || newDefault === terms) {
+                  setPendingTermsSwap(null);
+                } else if (!terms) {
+                  // Nothing typed yet -- nothing to lose, so just apply it.
+                  setTerms(newDefault);
+                  setPendingTermsSwap(null);
+                } else {
+                  setPendingTermsSwap({ sector: newSector, terms: newDefault });
+                }
+              }
             }}
             className="w-40"
           >
@@ -237,7 +278,7 @@ export function QuoteBuilder({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="depositAmount">Deposit amount (£)</Label>
-            <Input id="depositAmount" name="depositAmount" type="number" min="0" step="0.01" value={depositAmount} onChange={(e) => setDepositAmount(Number(e.target.value))} />
+            <Input id="depositAmount" name="depositAmount" type="number" min="0" step="0.01" value={depositAmount} onChange={(e) => { setDepositAmount(Number(e.target.value)); setDepositTouched(true); }} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="warrantyMonths">Warranty (months)</Label>
@@ -247,7 +288,28 @@ export function QuoteBuilder({
 
         <div className="space-y-1.5">
           <Label htmlFor="terms">Terms</Label>
-          <Textarea id="terms" name="terms" rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} />
+          {pendingTermsSwap && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+              Switch terms to the {sectorLabels[pendingTermsSwap.sector]} default wording?
+              <div className="mt-1 flex gap-3">
+                <button
+                  type="button"
+                  className="font-medium underline"
+                  onClick={() => {
+                    setTerms(pendingTermsSwap.terms);
+                    setTermsTouched(true);
+                    setPendingTermsSwap(null);
+                  }}
+                >
+                  Swap
+                </button>
+                <button type="button" className="font-medium underline" onClick={() => setPendingTermsSwap(null)}>
+                  Keep current
+                </button>
+              </div>
+            </div>
+          )}
+          <Textarea id="terms" name="terms" rows={3} value={terms} onChange={(e) => { setTerms(e.target.value); setTermsTouched(true); }} />
         </div>
 
         {state?.message && <p className={state.ok ? "text-xs text-emerald-600" : "text-xs text-destructive"}>{state.message}</p>}

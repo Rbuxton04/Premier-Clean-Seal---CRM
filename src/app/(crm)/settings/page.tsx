@@ -1,6 +1,6 @@
 import { getOrgSettings } from "@/lib/settings";
 import { getCurrentUser } from "@/lib/auth";
-import { hasRole } from "@/lib/permissions";
+import { hasRole, hasAnyRole } from "@/lib/permissions";
 import { SettingsForm } from "./settings-form";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ export default async function SettingsPage() {
     const org = await getOrgSettings();
     const user = await getCurrentUser();
     const isAdmin = hasRole(user, "ADMIN");
+    const canEditSectorDefaults = hasAnyRole(user, ["ADMIN", "OFFICE"]);
     return (
       <div className="space-y-6">
         <div>
@@ -23,6 +24,12 @@ export default async function SettingsPage() {
           <p className="font-medium">Client tags →</p>
           <p className="text-sm text-muted-foreground">Create and manage groups like Contractor and Domestic to organise and filter clients.</p>
         </a>
+        {canEditSectorDefaults && (
+          <a href="/settings/sector-defaults" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
+            <p className="font-medium">Domestic &amp; commercial defaults →</p>
+            <p className="text-sm text-muted-foreground">Per-sector quote terms, deposit, invoice due days, warranty, and marketing reminders.</p>
+          </a>
+        )}
         {isAdmin && (
           <>
             <a href="/settings/staff" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">

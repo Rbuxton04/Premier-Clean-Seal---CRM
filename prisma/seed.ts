@@ -22,6 +22,25 @@ async function main() {
     },
   });
 
+  // Sector Phase 1, section 5 -- belt-and-braces alongside the migration's
+  // own seed INSERT: on a genuinely fresh database, `migrate deploy` runs
+  // before this script creates the Organisation row above, so the
+  // migration's "one row per existing org" backfill matches nothing yet.
+  // `update: {}` here means a redeploy never overwrites an admin's saved
+  // sector defaults -- same idempotent pattern as the org upsert above.
+  for (const sector of ["DOMESTIC", "COMMERCIAL"] as const) {
+    await db.sectorDefaults.upsert({
+      where: { organisationId_sector: { organisationId: org.id, sector } },
+      update: {},
+      create: {
+        organisationId: org.id,
+        sector,
+        invoiceDueDays: 14,
+        marketingRemindersEnabled: true,
+      },
+    });
+  }
+
   // Starter silicone product catalogue. Stock/pricing fields are only ever
   // applied on first CREATE below (never on an existing row), so re-running
   // this on redeploy can't clobber a real stock count or delivery someone

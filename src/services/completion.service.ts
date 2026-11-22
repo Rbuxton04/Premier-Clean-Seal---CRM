@@ -7,6 +7,7 @@ import { renderInvoicePdfBuffer } from "@/lib/pdf/invoice-pdf";
 import { applicationAreaLabels } from "@/validators/completion";
 import type { CompletionInput } from "@/validators/completion";
 import { decrementStockForUsage } from "@/services/materials.service";
+import { getSectorDefault } from "@/services/sector-defaults.service";
 
 function addMonths(d: Date, months: number): Date {
   const result = new Date(d);
@@ -52,6 +53,11 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
     include: { customer: true, property: true },
   });
   const org = await getOrgSettings();
+  // Sector Phase 1, section 5 -- a sector-specific override wins where set,
+  // else the org-wide default above (null fields mean "use the org-wide
+  // default"; invoiceDueDays is never null, so no org-wide fallback is
+  // needed for it).
+  const sectorDefault = await getSectorDefault(job.sector);
   const actualEnd = input.actualEnd ?? new Date();
   const actualStart = input.actualStart ?? job.actualStart ?? job.scheduledStart ?? actualEnd;
 
@@ -123,10 +129,11 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
     },
   });
 
+  const warrantyMonths = sectorDefault.warrantyMonths ?? org.defaultWarrantyMonths;
   const warrantyStart = actualEnd;
-  const warrantyEnd = addMonths(warrantyStart, org.defaultWarrantyMonths);
+  const warrantyEnd = addMonths(warrantyStart, warrantyMonths);
   const areaSummary = Array.from(new Set(resolvedMaterials.map((m) => applicationAreaLabels[m.applicationArea]))).join(", ");
-  const coverage = `${org.defaultWarrantyMonths}-month warranty against installation defects covering: ${areaSummary || "the areas sealed during this job"}.`;
+  const coverage = `${warrantyMonths}-month warranty against installation defects covering: ${areaSummary || "the areas sealed during this job"}.`;
 
   const warranty = await db.warranty.create({
     data: { jobId, startDate: warrantyStart, endDate: warrantyEnd, coverage },
@@ -156,7 +163,7 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
   const vat = applyVat(subtotal, org);
   const invoiceNumber = await nextDocumentNumber(ORG_ID, "invoice");
   const dueDate = new Date(actualEnd);
-  dueDate.setDate(dueDate.getDate() + 14);
+  dueDate.setDate(dueDate.getDate() + sectorDefault.invoiceDueDays);
 
   const invoice = await db.invoice.create({
     data: {
@@ -202,21 +209,29 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
     // Best-effort — the invoice PDF route regenerates on demand regardless.
   }
 
-  const channels: Array<"EMAIL" | "SMS"> = [];
-  if (job.customer.marketingEmail) channels.push("EMAIL");
-  if (job.customer.marketingSms) channels.push("SMS");
-  const reminderDue = addMonths(actualEnd, org.defaultReminderMonths);
-  await db.marketingReminder.create({
-    data: {
-      organisationId: ORG_ID,
-      customerId: job.customerId,
-      jobId,
-      dueDate: reminderDue,
-      intervalMonths: org.defaultReminderMonths,
-      channels,
-      status: "SCHEDULED",
-    },
-  });
+  // Sector Phase 1, section 5 -- marketingRemindersEnabled can switch a
+  // whole sector off (e.g. commercial clients who don't want a reseal
+  // nudge); when it's false, no reminder is scheduled at all rather than
+  // scheduling one and leaving it stuck at SCHEDULED forever.
+  const reminderMonths = sectorDefault.reminderMonths ?? org.defaultReminderMonths;
+  let reminderDue: Date | null = null;
+  if (sectorDefault.marketingRemindersEnabled) {
+    const channels: Array<"EMAIL" | "SMS"> = [];
+    if (job.customer.marketingEmail) channels.push("EMAIL");
+    if (job.customer.marketingSms) channels.push("SMS");
+    reminderDue = addMonths(actualEnd, reminderMonths);
+    await db.marketingReminder.create({
+      data: {
+        organisationId: ORG_ID,
+        customerId: job.customerId,
+        jobId,
+        dueDate: reminderDue,
+        intervalMonths: reminderMonths,
+        channels,
+        status: "SCHEDULED",
+      },
+    });
+  }
 
   if (job.propertyId && resolvedMaterials.length > 0) {
     const primary = resolvedMaterials[0];
@@ -237,14 +252,16 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
   await db.timelineEvent.createMany({
     data: [
       { customerId: job.customerId, jobId, type: "JOB_COMPLETED", title: `Job ${job.jobNumber} completed` },
-      { customerId: job.customerId, jobId, type: "WARRANTY_ISSUED", title: `Warranty issued for job ${job.jobNumber} (${org.defaultWarrantyMonths} months)` },
+      { customerId: job.customerId, jobId, type: "WARRANTY_ISSUED", title: `Warranty issued for job ${job.jobNumber} (${warrantyMonths} months)` },
       { customerId: job.customerId, jobId, type: "INVOICE_RAISED", title: `Invoice ${invoiceNumber} raised` },
-      {
-        customerId: job.customerId,
-        jobId,
-        type: "REMINDER_SCHEDULED",
-        title: `${org.defaultReminderMonths}-month reminder scheduled for ${reminderDue.toLocaleDateString("en-GB")}`,
-      },
+      ...(reminderDue
+        ? [{
+            customerId: job.customerId,
+            jobId,
+            type: "REMINDER_SCHEDULED" as const,
+            title: `${reminderMonths}-month reminder scheduled for ${reminderDue.toLocaleDateString("en-GB")}`,
+          }]
+        : []),
     ],
   });
 

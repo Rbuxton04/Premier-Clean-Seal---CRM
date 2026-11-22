@@ -5,15 +5,17 @@ import { listProductOptions } from "@/services/property.service";
 import { buildDraftFromEnquiry } from "@/services/quote.service";
 import { buildDraftFromTakeoff } from "@/services/takeoff.service";
 import { getOrgSettings } from "@/lib/settings";
+import { getAllSectorDefaults } from "@/services/sector-defaults.service";
 import { QuoteBuilder } from "../quote-builder";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewQuotePage({ searchParams }: { searchParams: { enquiryId?: string; takeoffId?: string } }) {
-  const [customers, products, org] = await Promise.all([
+  const [customers, products, org, sectorDefaults] = await Promise.all([
     listCustomers(),
     listProductOptions(),
     getOrgSettings(),
+    getAllSectorDefaults(),
   ]);
 
   let initial = {
@@ -74,6 +76,10 @@ export default async function NewQuotePage({ searchParams }: { searchParams: { e
         org={{ vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent), defaultWarrantyMonths: org.defaultWarrantyMonths }}
         initial={initial}
         takeoffId={searchParams.takeoffId}
+        sectorDefaults={{
+          DOMESTIC: { quoteTerms: sectorDefaults.DOMESTIC.quoteTerms, depositPercent: sectorDefaults.DOMESTIC.depositPercent },
+          COMMERCIAL: { quoteTerms: sectorDefaults.COMMERCIAL.quoteTerms, depositPercent: sectorDefaults.COMMERCIAL.depositPercent },
+        }}
       />
     </div>
   );

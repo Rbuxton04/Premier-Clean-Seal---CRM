@@ -10,6 +10,7 @@ import { listTakeoffs } from "@/services/takeoff.service";
 import { listCustomers } from "@/services/customer.service";
 import { listProductOptions } from "@/services/property.service";
 import { getOrgSettings } from "@/lib/settings";
+import { getAllSectorDefaults } from "@/services/sector-defaults.service";
 import { quoteStatusLabels, quoteStatusBadgeVariant } from "@/validators/quote";
 import { QuoteBuilder } from "../quote-builder";
 import { QuotePreview } from "../quote-preview";
@@ -97,7 +98,12 @@ async function EditableQuote({ quoteId }: { quoteId: string }) {
   const quote = await getQuote(quoteId);
   if (!quote) return null;
 
-  const [customers, products, org] = await Promise.all([listCustomers(), listProductOptions(), getOrgSettings()]);
+  const [customers, products, org, sectorDefaults] = await Promise.all([
+    listCustomers(),
+    listProductOptions(),
+    getOrgSettings(),
+    getAllSectorDefaults(),
+  ]);
 
   return (
     <QuoteBuilder
@@ -107,6 +113,10 @@ async function EditableQuote({ quoteId }: { quoteId: string }) {
       customers={customers}
       products={products}
       org={{ vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent), defaultWarrantyMonths: org.defaultWarrantyMonths }}
+      sectorDefaults={{
+        DOMESTIC: { quoteTerms: sectorDefaults.DOMESTIC.quoteTerms, depositPercent: sectorDefaults.DOMESTIC.depositPercent },
+        COMMERCIAL: { quoteTerms: sectorDefaults.COMMERCIAL.quoteTerms, depositPercent: sectorDefaults.COMMERCIAL.depositPercent },
+      }}
       initial={{
         customerId: quote.customer.id,
         enquiryId: quote.enquiry?.id,

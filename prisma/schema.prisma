@@ -57,6 +57,7 @@ model Organisation {
   takeoffFiles       TakeoffFile[]
   takeoffNotes       TakeoffNote[]
   takeoffMaterialDefaults TakeoffMaterialDefaults?
+  sectorDefaults          SectorDefaults[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -124,6 +125,32 @@ model Permission {
 enum Sector {
   DOMESTIC
   COMMERCIAL
+}
+
+// Sector Phase 1, section 5 -- one row per sector per org (so always exactly
+// two rows for this single-tenant setup), overriding Organisation's flat
+// defaults above where set. A field left null here means "fall back to the
+// org-wide default" (warrantyMonths/reminderMonths), or "no prefill" for the
+// quote-only fields (quoteTerms/depositPercent), which have no org-wide
+// equivalent to fall back to. invoiceDueDays has no such fallback -- it
+// replaces the previously-hardcoded 14 entirely, so it isn't nullable.
+model SectorDefaults {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  sector         Sector
+
+  quoteTerms                 String?  @db.Text
+  depositPercent             Decimal? @db.Decimal(5, 2)
+  invoiceDueDays             Int
+  warrantyMonths             Int?
+  reminderMonths             Int?
+  marketingRemindersEnabled  Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organisationId, sector])
 }
 
 // ---------------------------------------------------------------------------

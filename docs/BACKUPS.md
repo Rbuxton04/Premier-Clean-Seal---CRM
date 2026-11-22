@@ -54,7 +54,10 @@ backup you can trust.
    these), `takeoffNotes` (plan pins -- Drawings Part 2), `takeoffItemPresets` (the rate card -- independent
    of any takeoff; see the schema comment on `TakeoffItemPreset`), `takeoffMaterialDefaults` (one row per
    organisation, the worst-case-materials settings used only for the
-   materials list, never the quote -- Drawings Part 2), ...), each an array of the rows Prisma would
+   materials list, never the quote -- Drawings Part 2), `sectorDefaults`
+   (one row per sector per organisation -- always two rows per org -- the
+   per-sector quote terms/deposit/invoice-days/warranty/reminder overrides
+   from Sector Phase 1, section 5), ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
    before `takeoffMeasurements` (each references one of the earlier ones
@@ -62,8 +65,8 @@ backup you can trust.
    before `roomVisits` before `roomVisitPhotos`. `takeoffNotes` references
    `takeoffs` and optionally `takeoffFiles` -- restore it after both.
    `takeoffItemPresets` (the
-   rate card) and `takeoffMaterialDefaults` have no foreign key to any of
-   those -- restore either any time
+   rate card), `takeoffMaterialDefaults`, and `sectorDefaults` have no foreign key to any of
+   those -- restore any of the three any time
    after `organisations`.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
