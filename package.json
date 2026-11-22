@@ -11,7 +11,7 @@
     "db:baseline": "node scripts/baseline-migrations.mjs",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "postinstall": "node scripts/copy-pdf-worker.mjs"
+    "postinstall": "prisma generate && node scripts/copy-pdf-worker.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
