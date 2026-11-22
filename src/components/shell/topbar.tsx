@@ -8,8 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AccountMenu } from "@/components/shell/account-menu";
 import { MobileNav } from "@/components/shell/mobile-nav";
+import { SectorSwitch } from "@/components/shell/sector-switch";
+import type { SectorCookieValue } from "@/lib/sector";
 
-export function Topbar({ devMode, roles }: { devMode: boolean; roles: Role[] }) {
+export function Topbar({ devMode, roles, sectorFilter }: { devMode: boolean; roles: Role[]; sectorFilter: SectorCookieValue }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
 
@@ -24,7 +26,7 @@ export function Topbar({ devMode, roles }: { devMode: boolean; roles: Role[] }) 
 
   return (
     <header className="flex h-14 items-center gap-2 border-b bg-card px-4 sm:gap-4 sm:px-6">
-      <MobileNav roles={roles} />
+      <MobileNav roles={roles} sectorFilter={sectorFilter} />
       <form
         className="relative min-w-0 flex-1 max-w-md"
         onSubmit={(e) => {
@@ -48,6 +50,9 @@ export function Topbar({ devMode, roles }: { devMode: boolean; roles: Role[] }) 
         />
       </form>
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <div className="hidden md:block">
+          <SectorSwitch current={sectorFilter} />
+        </div>
         {devMode && (
           <Badge variant="warning" className="hidden md:inline-flex">
             Open dev mode — add Clerk keys to enable sign-in

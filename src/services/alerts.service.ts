@@ -1,3 +1,4 @@
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { formatGBP } from "@/lib/utils";
@@ -57,7 +58,7 @@ async function certificationAlerts(now: Date): Promise<AlertItem[]> {
   });
 }
 
-async function overdueInvoiceAlerts(now: Date): Promise<AlertItem[]> {
+async function overdueInvoiceAlerts(now: Date, sector?: Sector): Promise<AlertItem[]> {
   // Same "overdue" definition as finance.service.ts / invoice.service.ts:
   // explicitly OVERDUE, or unpaid/partially-paid and past its due date.
   const invoices = await db.invoice.findMany({
@@ -65,6 +66,7 @@ async function overdueInvoiceAlerts(now: Date): Promise<AlertItem[]> {
       deletedAt: null,
       customer: { organisationId: ORG_ID, deletedAt: null },
       OR: [{ status: "OVERDUE" }, { status: { in: ["UNPAID", "PARTIALLY_PAID"] }, dueDate: { lt: now } }],
+      ...(sector ? { sector } : {}),
     },
     select: { id: true, invoiceNumber: true, amount: true, dueDate: true },
     orderBy: { dueDate: "asc" },
@@ -87,7 +89,7 @@ async function overdueInvoiceAlerts(now: Date): Promise<AlertItem[]> {
 }
 
 /** Secondary nudge: a sent/viewed quote the customer hasn't responded to in a while. Optional per the brief -- kept clearly lower-priority, appended after the primary alerts rather than interleaved. */
-async function staleQuoteAlerts(now: Date): Promise<AlertItem[]> {
+async function staleQuoteAlerts(now: Date, sector?: Sector): Promise<AlertItem[]> {
   const cutoff = new Date(now);
   cutoff.setDate(cutoff.getDate() - STALE_QUOTE_DAYS);
 
@@ -98,6 +100,7 @@ async function staleQuoteAlerts(now: Date): Promise<AlertItem[]> {
       customer: { deletedAt: null },
       status: { in: ["SENT", "VIEWED"] },
       updatedAt: { lte: cutoff },
+      ...(sector ? { sector } : {}),
     },
     select: { id: true, quoteNumber: true, updatedAt: true, customer: { select: { name: true } } },
     orderBy: { updatedAt: "asc" },
@@ -118,9 +121,9 @@ async function staleQuoteAlerts(now: Date): Promise<AlertItem[]> {
 }
 
 /** Secondary nudge: a job marked complete with no invoice raised yet. */
-async function uninvoicedJobAlerts(): Promise<AlertItem[]> {
+async function uninvoicedJobAlerts(sector?: Sector): Promise<AlertItem[]> {
   const jobs = await db.job.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, status: "COMPLETED", invoice: null },
+    where: { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, status: "COMPLETED", invoice: null, ...(sector ? { sector } : {}) },
     select: { id: true, jobNumber: true, customer: { select: { name: true } } },
     orderBy: { actualEnd: "asc" },
     take: 5,
@@ -144,13 +147,15 @@ async function uninvoicedJobAlerts(): Promise<AlertItem[]> {
  * -- always lower priority, never competing with the primary alerts for the
  * top of the list, per the brief's "keep these optional/secondary".
  */
-export async function getAlerts(): Promise<AlertItem[]> {
+export async function getAlerts(sector?: Sector): Promise<AlertItem[]> {
   const now = new Date();
+  // Certifications are staff CSCS/DBS records, not sector work -- never
+  // filtered, per the brief's "Certifications... are not filtered".
   const [certs, invoices, quotes, jobs] = await Promise.all([
     certificationAlerts(now),
-    overdueInvoiceAlerts(now),
-    staleQuoteAlerts(now),
-    uninvoicedJobAlerts(),
+    overdueInvoiceAlerts(now, sector),
+    staleQuoteAlerts(now, sector),
+    uninvoicedJobAlerts(sector),
   ]);
 
   const primary = [...certs, ...invoices].sort((a, b) => a.urgencyDays - b.urgencyDays);

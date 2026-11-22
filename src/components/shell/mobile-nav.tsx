@@ -9,12 +9,14 @@ import { cn } from "@/lib/utils";
 import { BrandSwoosh } from "./brand-swoosh";
 import { visibleNavGroups } from "./nav-items";
 import type { Role } from "@prisma/client";
+import { SectorSwitch } from "./sector-switch";
+import type { SectorCookieValue } from "@/lib/sector";
 
 // Mobile-only drawer standing in for the desktop sidebar (which is
 // `hidden md:flex`, so it renders nothing below md) — same nav data via
 // nav-items.ts, presented as a slide-in panel with its own trigger since
 // there's no shared Dialog primitive in this codebase to build on.
-export function MobileNav({ roles }: { roles: Role[] }) {
+export function MobileNav({ roles, sectorFilter }: { roles: Role[]; sectorFilter: SectorCookieValue }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const groups = visibleNavGroups(roles);
@@ -72,6 +74,10 @@ export function MobileNav({ roles }: { roles: Role[] }) {
               >
                 <X className="h-5 w-5" />
               </button>
+            </div>
+
+            <div className="px-5 pb-4">
+              <SectorSwitch current={sectorFilter} dark />
             </div>
 
             <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-3" aria-label="Main">

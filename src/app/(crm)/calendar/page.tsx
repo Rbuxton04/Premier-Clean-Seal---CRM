@@ -6,6 +6,9 @@ import { listCalendarData } from "@/services/job.service";
 import type { TechnicianOption, CalendarJobItem } from "@/services/job.service";
 import { getCalendarWeather, type CalendarWeather } from "@/services/weather.service";
 import { CalendarBoard } from "./calendar-board";
+import type { Sector } from "@prisma/client";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +27,9 @@ function toISODate(d: Date) {
   return d.toISOString().slice(0, 10);
 }
 
-async function loadCalendar(weekStart: Date, weekEnd: Date) {
+async function loadCalendar(weekStart: Date, weekEnd: Date, sector?: Sector) {
   try {
-    const data = await listCalendarData(weekStart, weekEnd);
+    const data = await listCalendarData(weekStart, weekEnd, sector);
     return { ...data, dbOnline: true };
   } catch {
     return { technicians: [] as TechnicianOption[], scheduled: [] as CalendarJobItem[], unscheduled: [] as CalendarJobItem[], dbOnline: false };
@@ -63,7 +66,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: { w
   nextWeek.setDate(nextWeek.getDate() + 7);
   const thisWeek = getMonday(new Date());
 
-  const { technicians, scheduled, unscheduled, dbOnline } = await loadCalendar(weekStart, weekEnd);
+  const sectorFilter = await getSectorFilter();
+  const { technicians, scheduled, unscheduled, dbOnline } = await loadCalendar(weekStart, weekEnd, sectorFilter ?? undefined);
   const weather = dbOnline ? await loadWeather(days.map(toISODate), scheduled) : EMPTY_WEATHER;
   const weekendParam = includeWeekends ? "&weekends=1" : "";
 
@@ -72,6 +76,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { w
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Calendar</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

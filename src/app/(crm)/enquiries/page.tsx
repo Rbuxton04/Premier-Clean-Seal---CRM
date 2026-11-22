@@ -2,14 +2,17 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
+import type { Sector } from "@prisma/client";
 import { listEnquiries, type EnquiryCardItem } from "@/services/enquiry.service";
 import { EnquiryBoard } from "./enquiry-board";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
-async function loadEnquiries(): Promise<{ enquiries: EnquiryCardItem[]; dbOnline: boolean }> {
+async function loadEnquiries(sector?: Sector): Promise<{ enquiries: EnquiryCardItem[]; dbOnline: boolean }> {
   try {
-    const enquiries = await listEnquiries();
+    const enquiries = await listEnquiries(sector);
     return { enquiries, dbOnline: true };
   } catch {
     return { enquiries: [], dbOnline: false };
@@ -17,7 +20,8 @@ async function loadEnquiries(): Promise<{ enquiries: EnquiryCardItem[]; dbOnline
 }
 
 export default async function EnquiriesPage() {
-  const { enquiries, dbOnline } = await loadEnquiries();
+  const sectorFilter = await getSectorFilter();
+  const { enquiries, dbOnline } = await loadEnquiries(sectorFilter ?? undefined);
 
   return (
     <div className="space-y-4">
@@ -29,6 +33,7 @@ export default async function EnquiriesPage() {
           </Link>
         </div>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

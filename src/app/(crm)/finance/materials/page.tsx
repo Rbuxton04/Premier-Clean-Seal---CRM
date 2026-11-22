@@ -4,19 +4,22 @@ import { formatGBP } from "@/lib/utils";
 import { getMaterialsCostSummary, type MaterialsCostSummary } from "@/services/finance.service";
 import { PeriodSelector } from "../period-selector";
 import { parsePeriod } from "../parse-period";
+import { getSectorFilter } from "@/lib/sector-filter";
+import type { Sector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-async function loadSummary(searchParams: Record<string, string | string[] | undefined>): Promise<MaterialsCostSummary | null> {
+async function loadSummary(searchParams: Record<string, string | string[] | undefined>, sector?: Sector): Promise<MaterialsCostSummary | null> {
   try {
-    return await getMaterialsCostSummary(parsePeriod(searchParams));
+    return await getMaterialsCostSummary(parsePeriod(searchParams), sector);
   } catch {
     return null;
   }
 }
 
 export default async function FinanceMaterialsPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const summary = await loadSummary(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const summary = await loadSummary(searchParams, sectorFilter ?? undefined);
   const period = parsePeriod(searchParams);
 
   if (!summary) {

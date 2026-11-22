@@ -3,6 +3,8 @@ import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinance } from "@/lib/permissions";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 const tabs = [
   { href: "/finance", label: "Overview" },
@@ -28,12 +30,14 @@ async function loadAccess(): Promise<{ allowed: boolean; dbOnline: boolean }> {
 // which defaults to ADMIN/OFFICE/ACCOUNTANT — see src/lib/permissions.ts.
 export default async function FinanceLayout({ children }: { children: React.ReactNode }) {
   const { allowed, dbOnline } = await loadAccess();
+  const sectorFilter = await getSectorFilter();
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Finance</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

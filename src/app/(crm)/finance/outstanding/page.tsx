@@ -7,19 +7,23 @@ import { Button } from "@/components/ui/button";
 import { formatGBP } from "@/lib/utils";
 import { paymentStatusLabels } from "@/validators/job";
 import { getOutstanding, type OutstandingSummary } from "@/services/finance.service";
+import { SectorBadge } from "@/components/sector-badge";
+import { getSectorFilter } from "@/lib/sector-filter";
+import type { Sector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-async function loadOutstanding(): Promise<OutstandingSummary | null> {
+async function loadOutstanding(sector?: Sector): Promise<OutstandingSummary | null> {
   try {
-    return await getOutstanding();
+    return await getOutstanding(sector);
   } catch {
     return null;
   }
 }
 
 export default async function FinanceOutstandingPage() {
-  const summary = await loadOutstanding();
+  const sectorFilter = await getSectorFilter();
+  const summary = await loadOutstanding(sectorFilter ?? undefined);
 
   if (!summary) {
     return <p className="text-sm text-muted-foreground">Couldn&apos;t load outstanding balances right now — try again shortly.</p>;
@@ -70,7 +74,12 @@ export default async function FinanceOutstandingPage() {
               <TableBody>
                 {summary.invoices.map((inv) => (
                   <TableRow key={inv.id}>
-                    <TableCell className="font-medium">{inv.invoiceNumber}</TableCell>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        <SectorBadge sector={inv.sector} />
+                        {inv.invoiceNumber}
+                      </span>
+                    </TableCell>
                     <TableCell>
                       <Link href={`/customers/${inv.customer.id}`} className="text-primary hover:underline">{inv.customer.name}</Link>
                     </TableCell>
@@ -112,7 +121,10 @@ export default async function FinanceOutstandingPage() {
                 {summary.jobsWithBalance.map((job) => (
                   <TableRow key={job.id}>
                     <TableCell className="font-medium">
-                      <Link href={`/jobs/${job.id}`} className="text-primary hover:underline">{job.jobNumber}</Link>
+                      <span className="inline-flex items-center gap-1.5">
+                        <SectorBadge sector={job.sector} />
+                        <Link href={`/jobs/${job.id}`} className="text-primary hover:underline">{job.jobNumber}</Link>
+                      </span>
                     </TableCell>
                     <TableCell>
                       <Link href={`/customers/${job.customer.id}`} className="text-primary hover:underline">{job.customer.name}</Link>

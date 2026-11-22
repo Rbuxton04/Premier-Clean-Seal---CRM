@@ -6,15 +6,18 @@ import { jobStatusLabels } from "@/validators/job";
 import { getQuoteValueSummary, getJobValueSummary, type QuoteValueSummary, type JobValueSummary } from "@/services/finance.service";
 import { PeriodSelector } from "../period-selector";
 import { parsePeriod } from "../parse-period";
+import { getSectorFilter } from "@/lib/sector-filter";
+import type { Sector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 async function loadSummaries(
-  searchParams: Record<string, string | string[] | undefined>
+  searchParams: Record<string, string | string[] | undefined>,
+  sector?: Sector
 ): Promise<{ quotes: QuoteValueSummary; jobs: JobValueSummary } | null> {
   try {
     const period = parsePeriod(searchParams);
-    const [quotes, jobs] = await Promise.all([getQuoteValueSummary(period), getJobValueSummary(period)]);
+    const [quotes, jobs] = await Promise.all([getQuoteValueSummary(period, sector), getJobValueSummary(period, sector)]);
     return { quotes, jobs };
   } catch {
     return null;
@@ -22,7 +25,8 @@ async function loadSummaries(
 }
 
 export default async function FinanceQuotesJobsPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const data = await loadSummaries(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const data = await loadSummaries(searchParams, sectorFilter ?? undefined);
   const period = parsePeriod(searchParams);
 
   if (!data) {

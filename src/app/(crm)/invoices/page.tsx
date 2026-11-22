@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Sector } from "@prisma/client";
 import { FileDown } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole } from "@/lib/permissions";
 import { DeleteInvoiceButton } from "./delete-invoice-button";
 import { InvoiceSectorCell } from "./invoice-sector-cell";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 import { InvoiceFilters } from "./invoice-filters";
 import { invoicePeriodPresets, resolveInvoicePeriod, type InvoicePeriodPreset } from "./invoice-period";
 
@@ -20,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 type InvoicesSearchParams = { period?: string; from?: string; to?: string; customerId?: string; status?: string; q?: string };
 
-async function loadInvoices(searchParams: InvoicesSearchParams) {
+async function loadInvoices(searchParams: InvoicesSearchParams, sector?: Sector) {
   const preset = (invoicePeriodPresets.find((p) => p === searchParams.period) ?? "all") as InvoicePeriodPreset;
   const range = resolveInvoicePeriod(preset, searchParams.from, searchParams.to);
   const status = paymentStatuses.find((s) => s === searchParams.status);
@@ -29,7 +32,7 @@ async function loadInvoices(searchParams: InvoicesSearchParams) {
 
   try {
     const [invoices, customers] = await Promise.all([
-      listInvoices({ from: range.from, to: range.to, customerId, status, q }),
+      listInvoices({ from: range.from, to: range.to, customerId, status, q, sector }),
       listCustomers(),
     ]);
     return { invoices, customers, dbOnline: true as const };
@@ -52,7 +55,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
     );
   }
   const isAdmin = hasRole(user, "ADMIN");
-  const { invoices, customers, dbOnline } = await loadInvoices(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const { invoices, customers, dbOnline } = await loadInvoices(searchParams, sectorFilter ?? undefined);
   const hasFilters = Boolean(
     (searchParams.period && searchParams.period !== "all") || searchParams.customerId || searchParams.status || searchParams.q
   );
@@ -62,6 +66,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Invoices</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

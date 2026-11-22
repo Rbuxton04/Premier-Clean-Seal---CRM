@@ -1,6 +1,9 @@
 import Link from "next/link";
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { formatGBP } from "@/lib/utils";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
@@ -26,17 +29,17 @@ import { GenerateInsightButton } from "../insights/generate-insight-button";
 
 export const dynamic = "force-dynamic";
 
-async function loadCharts(dbOnline: boolean) {
+async function loadCharts(dbOnline: boolean, sector?: Sector) {
   if (!dbOnline) return null;
   try {
     const [revenue6, revenue12, jobsMonthly, conversion, colours, products, repeatRevenue] = await Promise.all([
-      revenueByMonth(6),
-      revenueByMonth(12),
-      jobsByMonth(12),
-      leadConversion(),
-      topColours(8),
-      topProducts(8),
-      repeatRevenueByMonth(12),
+      revenueByMonth(6, sector),
+      revenueByMonth(12, sector),
+      jobsByMonth(12, sector),
+      leadConversion(sector),
+      topColours(8, sector),
+      topProducts(8, sector),
+      repeatRevenueByMonth(12, sector),
     ]);
     return { revenue6, revenue12, jobsMonthly, conversion, colours, products, repeatRevenue };
   } catch {
@@ -44,19 +47,19 @@ async function loadCharts(dbOnline: boolean) {
   }
 }
 
-async function loadAlerts(dbOnline: boolean): Promise<AlertItem[]> {
+async function loadAlerts(dbOnline: boolean, sector?: Sector): Promise<AlertItem[]> {
   if (!dbOnline) return [];
   try {
-    return await getAlerts();
+    return await getAlerts(sector);
   } catch {
     return [];
   }
 }
 
-async function loadInsightsPanel(dbOnline: boolean) {
+async function loadInsightsPanel(dbOnline: boolean, sector?: Sector) {
   if (!dbOnline) return null;
   try {
-    const [latest, quickStats] = await Promise.all([getLatestInsightReport(), getQuickStats()]);
+    const [latest, quickStats] = await Promise.all([getLatestInsightReport(), getQuickStats(sector)]);
     return { latest, quickStats };
   } catch {
     return null;
@@ -65,27 +68,28 @@ async function loadInsightsPanel(dbOnline: boolean) {
 
 type Kpi = { label: string; value: string; hint?: string };
 
-async function loadKpis(): Promise<{ kpis: Kpi[]; dbOnline: boolean }> {
+async function loadKpis(sector?: Sector): Promise<{ kpis: Kpi[]; dbOnline: boolean }> {
   const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
   const startOfWeek = new Date(startOfDay); startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay() + 1);
   const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
   const startOfYear = new Date(startOfDay.getFullYear(), 0, 1);
 
+  const sectorWhere = sector ? { sector } : {};
   try {
     const [
       jobsToday, jobsThisWeek, newEnquiries, quotesAwaiting, activeJobs,
       completedJobs, followUpsDue, revenueMonth, revenueYear, avgJob,
     ] = await Promise.all([
-      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, scheduledStart: { gte: startOfDay } , status: { in: ["BOOKED", "IN_PROGRESS"] } } }),
-      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, scheduledStart: { gte: startOfWeek }, status: { in: ["BOOKED", "IN_PROGRESS"] } } }),
-      db.enquiry.count({ where: { stage: "NEW" } }),
-      db.quote.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: { in: ["SENT", "VIEWED"] } } }),
-      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: "IN_PROGRESS" } }),
-      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: "COMPLETED" } }),
-      db.marketingReminder.count({ where: { status: "SCHEDULED", dueDate: { lte: new Date() } } }),
-      db.invoice.aggregate({ _sum: { amount: true }, where: { deletedAt: null, paidAt: { gte: startOfMonth } } }),
-      db.invoice.aggregate({ _sum: { amount: true }, where: { deletedAt: null, paidAt: { gte: startOfYear } } }),
-      db.job.aggregate({ _avg: { price: true }, where: { deletedAt: null, status: "COMPLETED" } }),
+      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, scheduledStart: { gte: startOfDay } , status: { in: ["BOOKED", "IN_PROGRESS"] }, ...sectorWhere } }),
+      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, scheduledStart: { gte: startOfWeek }, status: { in: ["BOOKED", "IN_PROGRESS"] }, ...sectorWhere } }),
+      db.enquiry.count({ where: { stage: "NEW", ...sectorWhere } }),
+      db.quote.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: { in: ["SENT", "VIEWED"] }, ...sectorWhere } }),
+      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: "IN_PROGRESS", ...sectorWhere } }),
+      db.job.count({ where: { deletedAt: null, customer: { deletedAt: null }, status: "COMPLETED", ...sectorWhere } }),
+      db.marketingReminder.count({ where: { status: "SCHEDULED", dueDate: { lte: new Date() }, ...(sector ? { job: { sector } } : {}) } }),
+      db.invoice.aggregate({ _sum: { amount: true }, where: { deletedAt: null, paidAt: { gte: startOfMonth }, ...sectorWhere } }),
+      db.invoice.aggregate({ _sum: { amount: true }, where: { deletedAt: null, paidAt: { gte: startOfYear }, ...sectorWhere } }),
+      db.job.aggregate({ _avg: { price: true }, where: { deletedAt: null, status: "COMPLETED", ...sectorWhere } }),
     ]);
 
     return {
@@ -117,10 +121,11 @@ async function loadKpis(): Promise<{ kpis: Kpi[]; dbOnline: boolean }> {
 }
 
 export default async function DashboardPage() {
-  const { kpis, dbOnline } = await loadKpis();
-  const alerts = await loadAlerts(dbOnline);
-  const charts = await loadCharts(dbOnline);
-  const insights = await loadInsightsPanel(dbOnline);
+  const sectorFilter = await getSectorFilter();
+  const { kpis, dbOnline } = await loadKpis(sectorFilter ?? undefined);
+  const alerts = await loadAlerts(dbOnline, sectorFilter ?? undefined);
+  const charts = await loadCharts(dbOnline, sectorFilter ?? undefined);
+  const insights = await loadInsightsPanel(dbOnline, sectorFilter ?? undefined);
   const aiConfigured = isAiConfigured();
 
   return (
@@ -128,6 +133,7 @@ export default async function DashboardPage() {
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Dashboard</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
         {!dbOnline && (
           <div className="mt-3">
             <Badge variant="warning">

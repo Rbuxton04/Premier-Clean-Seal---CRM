@@ -1,4 +1,4 @@
-import type { PaymentStatus } from "@prisma/client";
+import type { PaymentStatus, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { revenueByMonth, type MonthlyRevenue } from "@/services/analytics.service";
@@ -54,6 +54,8 @@ export type VatSummary = {
 
 export type FinanceOverview = {
   period: FinancePeriod;
+  /** The sector filter this overview was computed under -- null means "All" (no filter). Carried through to the summary CSV so the export is traceable to what was on screen when it was downloaded. */
+  sector: Sector | null;
   totalInvoiced: number;
   totalPaid: number;
   totalOutstanding: number;
@@ -64,21 +66,22 @@ export type FinanceOverview = {
   vat: VatSummary;
 };
 
-export async function getFinanceOverview(period: FinancePeriod): Promise<FinanceOverview> {
+export async function getFinanceOverview(period: FinancePeriod, sector?: Sector): Promise<FinanceOverview> {
   const now = new Date();
+  const sectorWhere = sector ? { sector } : {};
   const [org, periodAgg, paidAgg, outstandingAgg, overdueAgg, avgJobAgg, depositsAgg, revenue] = await Promise.all([
     getOrgSettings(),
     db.invoice.aggregate({
       _sum: { subtotal: true, vatAmount: true, amount: true },
-      where: { deletedAt: null, customer: { organisationId: ORG_ID }, createdAt: { gte: period.from, lt: period.to } },
+      where: { deletedAt: null, customer: { organisationId: ORG_ID }, createdAt: { gte: period.from, lt: period.to }, ...sectorWhere },
     }),
     db.invoice.aggregate({
       _sum: { amount: true },
-      where: { deletedAt: null, customer: { organisationId: ORG_ID }, paidAt: { gte: period.from, lt: period.to } },
+      where: { deletedAt: null, customer: { organisationId: ORG_ID }, paidAt: { gte: period.from, lt: period.to }, ...sectorWhere },
     }),
     db.invoice.aggregate({
       _sum: { amount: true },
-      where: { deletedAt: null, customer: { organisationId: ORG_ID }, status: { in: OUTSTANDING_STATUSES } },
+      where: { deletedAt: null, customer: { organisationId: ORG_ID }, status: { in: OUTSTANDING_STATUSES }, ...sectorWhere },
     }),
     db.invoice.aggregate({
       _sum: { amount: true },
@@ -86,21 +89,23 @@ export async function getFinanceOverview(period: FinancePeriod): Promise<Finance
         deletedAt: null,
         customer: { organisationId: ORG_ID },
         OR: [{ status: "OVERDUE" }, { status: { in: ["UNPAID", "PARTIALLY_PAID"] }, dueDate: { lt: now } }],
+        ...sectorWhere,
       },
     }),
     db.job.aggregate({
       _avg: { price: true },
-      where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", actualEnd: { gte: period.from, lt: period.to } },
+      where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", actualEnd: { gte: period.from, lt: period.to }, ...sectorWhere },
     }),
     db.job.aggregate({
       _sum: { depositPaid: true },
-      where: { organisationId: ORG_ID, deletedAt: null, paymentStatus: "DEPOSIT_PAID" },
+      where: { organisationId: ORG_ID, deletedAt: null, paymentStatus: "DEPOSIT_PAID", ...sectorWhere },
     }),
-    revenueByMonth(6),
+    revenueByMonth(6, sector),
   ]);
 
   return {
     period,
+    sector: sector ?? null,
     totalInvoiced: Number(periodAgg._sum.amount ?? 0),
     totalPaid: Number(paidAgg._sum.amount ?? 0),
     // Outstanding/overdue are current-position figures (as of now), not
@@ -121,7 +126,7 @@ export async function getFinanceOverview(period: FinancePeriod): Promise<Finance
   };
 }
 
-export type FinanceInvoiceFilter = { status?: PaymentStatus; customerId?: string; from?: Date; to?: Date };
+export type FinanceInvoiceFilter = { status?: PaymentStatus; customerId?: string; from?: Date; to?: Date; sector?: Sector };
 
 export type FinanceInvoiceRow = {
   id: string;
@@ -132,6 +137,7 @@ export type FinanceInvoiceRow = {
   vatAmount: unknown;
   amount: unknown;
   status: string;
+  sector: Sector;
   paidAt: Date | null;
   deletedAt: Date | null;
   customer: { id: string; name: string };
@@ -153,6 +159,7 @@ export async function listFinanceInvoices(filter: FinanceInvoiceFilter): Promise
       ...(filter.from || filter.to
         ? { createdAt: { ...(filter.from ? { gte: filter.from } : {}), ...(filter.to ? { lt: filter.to } : {}) } }
         : {}),
+      ...(filter.sector ? { sector: filter.sector } : {}),
     },
     include: {
       customer: { select: { id: true, name: true } },
@@ -169,6 +176,7 @@ export type OutstandingInvoiceRow = {
   dueDate: Date;
   amount: unknown;
   status: string;
+  sector: Sector;
   overdue: boolean;
   customer: { id: string; name: string };
   job: { id: string; jobNumber: string } | null;
@@ -181,6 +189,7 @@ export type OutstandingJobRow = {
   depositPaid: unknown;
   balanceDue: unknown;
   paymentStatus: string;
+  sector: Sector;
   customer: { id: string; name: string };
 };
 
@@ -192,22 +201,23 @@ export type OutstandingSummary = {
   depositsHeld: number;
 };
 
-export async function getOutstanding(): Promise<OutstandingSummary> {
+export async function getOutstanding(sector?: Sector): Promise<OutstandingSummary> {
   const now = new Date();
+  const sectorWhere = sector ? { sector } : {};
   const [invoices, jobs, depositsAgg] = await Promise.all([
     db.invoice.findMany({
-      where: { deletedAt: null, customer: { organisationId: ORG_ID }, status: { in: OUTSTANDING_STATUSES } },
+      where: { deletedAt: null, customer: { organisationId: ORG_ID }, status: { in: OUTSTANDING_STATUSES }, ...sectorWhere },
       include: { customer: { select: { id: true, name: true } }, job: { select: { id: true, jobNumber: true } } },
       orderBy: { dueDate: "asc" },
     }),
     db.job.findMany({
-      where: { organisationId: ORG_ID, deletedAt: null, balanceDue: { gt: 0 } },
+      where: { organisationId: ORG_ID, deletedAt: null, balanceDue: { gt: 0 }, ...sectorWhere },
       include: { customer: { select: { id: true, name: true } } },
       orderBy: { createdAt: "desc" },
     }),
     db.job.aggregate({
       _sum: { depositPaid: true },
-      where: { organisationId: ORG_ID, deletedAt: null, paymentStatus: "DEPOSIT_PAID" },
+      where: { organisationId: ORG_ID, deletedAt: null, paymentStatus: "DEPOSIT_PAID", ...sectorWhere },
     }),
   ]);
 
@@ -217,6 +227,7 @@ export async function getOutstanding(): Promise<OutstandingSummary> {
     dueDate: i.dueDate,
     amount: i.amount,
     status: i.status,
+    sector: i.sector,
     overdue: i.status === "OVERDUE" || i.dueDate < now,
     customer: i.customer,
     job: i.job,
@@ -246,9 +257,9 @@ function groupByStatus(rows: Array<{ status: string; value: number }>): StatusVa
   return Array.from(byStatus.entries()).map(([status, v]) => ({ status, count: v.count, total: +v.total.toFixed(2) }));
 }
 
-export async function getQuoteValueSummary(period: FinancePeriod): Promise<QuoteValueSummary> {
+export async function getQuoteValueSummary(period: FinancePeriod, sector?: Sector): Promise<QuoteValueSummary> {
   const quotes = await db.quote.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to } },
+    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to }, ...(sector ? { sector } : {}) },
     select: { status: true, total: true },
   });
   const rows = quotes.map((q) => ({ status: q.status, value: Number(q.total) }));
@@ -260,9 +271,9 @@ export async function getQuoteValueSummary(period: FinancePeriod): Promise<Quote
   };
 }
 
-export async function getJobValueSummary(period: FinancePeriod): Promise<JobValueSummary> {
+export async function getJobValueSummary(period: FinancePeriod, sector?: Sector): Promise<JobValueSummary> {
   const jobs = await db.job.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to } },
+    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to }, ...(sector ? { sector } : {}) },
     select: { status: true, price: true },
   });
   const rows = jobs.map((j) => ({ status: j.status, value: Number(j.price) }));
@@ -284,9 +295,9 @@ export type MaterialsCostSummary = { period: FinancePeriod; totalCost: number; b
  * still money spent, so it stays in the total. Only deletedAt-hidden jobs
  * are excluded, matching the rest of this file's finance-reporting rule.
  */
-export async function getMaterialsCostSummary(period: FinancePeriod): Promise<MaterialsCostSummary> {
+export async function getMaterialsCostSummary(period: FinancePeriod, sector?: Sector): Promise<MaterialsCostSummary> {
   const usages = await db.materialUsage.findMany({
-    where: { job: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to } } },
+    where: { job: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: period.from, lt: period.to }, ...(sector ? { sector } : {}) } },
     include: { product: { select: { id: true, manufacturer: true, name: true, colour: true } } },
   });
 
@@ -325,7 +336,7 @@ function toCsv(headers: string[], rows: Array<Array<string | number>>): string {
 }
 
 export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
-  const headers = ["Date", "Invoice No.", "Customer", "Job", "Net", "VAT", "Gross", "Status", "Paid date", "Voided"];
+  const headers = ["Date", "Invoice No.", "Customer", "Job", "Net", "VAT", "Gross", "Status", "Sector", "Paid date", "Voided"];
   const body = rows.map((r) => [
     r.createdAt.toLocaleDateString("en-GB"),
     r.invoiceNumber,
@@ -335,6 +346,7 @@ export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
     Number(r.vatAmount).toFixed(2),
     Number(r.amount).toFixed(2),
     r.status,
+    r.sector,
     r.paidAt ? r.paidAt.toLocaleDateString("en-GB") : "",
     r.deletedAt ? "Yes" : "No",
   ]);
@@ -342,7 +354,7 @@ export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
 }
 
 export function buildOutstandingCsv(summary: OutstandingSummary): string {
-  const headers = ["Type", "Reference", "Customer", "Due date", "Amount", "Status"];
+  const headers = ["Type", "Reference", "Customer", "Due date", "Amount", "Status", "Sector"];
   const rows: Array<Array<string | number>> = [
     ...summary.invoices.map((i) => [
       "Invoice",
@@ -351,8 +363,9 @@ export function buildOutstandingCsv(summary: OutstandingSummary): string {
       i.dueDate.toLocaleDateString("en-GB"),
       Number(i.amount).toFixed(2),
       i.overdue ? "Overdue" : i.status,
+      i.sector,
     ]),
-    ...summary.jobsWithBalance.map((j) => ["Job balance", j.jobNumber, j.customer.name, "", Number(j.balanceDue).toFixed(2), j.paymentStatus]),
+    ...summary.jobsWithBalance.map((j) => ["Job balance", j.jobNumber, j.customer.name, "", Number(j.balanceDue).toFixed(2), j.paymentStatus, j.sector]),
   ];
   return toCsv(headers, rows);
 }
@@ -361,6 +374,7 @@ export function buildSummaryCsv(overview: FinanceOverview): string {
   const headers = ["Metric", "Value"];
   const rows: Array<[string, string]> = [
     ["Period", overview.period.label],
+    ["Sector filter", overview.sector ?? "All"],
     ["Total invoiced", overview.totalInvoiced.toFixed(2)],
     ["Total paid", overview.totalPaid.toFixed(2)],
     ["Total outstanding", overview.totalOutstanding.toFixed(2)],

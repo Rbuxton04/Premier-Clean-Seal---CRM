@@ -95,7 +95,7 @@ const jobListInclude = {
   technician: { select: { id: true, name: true } },
 };
 
-export async function listJobs(status?: string, technicianId?: string): Promise<JobListItem[]> {
+export async function listJobs(status?: string, technicianId?: string, sector?: Sector): Promise<JobListItem[]> {
   const rows = await db.job.findMany({
     where: {
       organisationId: ORG_ID,
@@ -103,6 +103,7 @@ export async function listJobs(status?: string, technicianId?: string): Promise<
       customer: { deletedAt: null },
       ...(status ? { status: status as JobStatus } : {}),
       ...(technicianId ? { technicianId } : {}),
+      ...(sector ? { sector } : {}),
     },
     include: jobListInclude,
     orderBy: { createdAt: "desc" },
@@ -151,17 +152,24 @@ export async function listCustomersForJobPicker(): Promise<CustomerForJobPicker[
 
 export async function listCalendarData(
   weekStart: Date,
-  weekEnd: Date
+  weekEnd: Date,
+  sector?: Sector
 ): Promise<{ technicians: TechnicianOption[]; scheduled: CalendarJobItem[]; unscheduled: CalendarJobItem[] }> {
   const [technicians, scheduled, unscheduled] = await Promise.all([
     listTechnicians(),
     db.job.findMany({
-      where: { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, scheduledStart: { gte: weekStart, lt: weekEnd } },
+      where: {
+        organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null },
+        scheduledStart: { gte: weekStart, lt: weekEnd }, ...(sector ? { sector } : {}),
+      },
       include: jobListInclude,
       orderBy: { scheduledStart: "asc" },
     }),
     db.job.findMany({
-      where: { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, scheduledStart: null, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+      where: {
+        organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null },
+        scheduledStart: null, status: { notIn: ["COMPLETED", "CANCELLED"] }, ...(sector ? { sector } : {}),
+      },
       include: jobListInclude,
       orderBy: { createdAt: "desc" },
     }),

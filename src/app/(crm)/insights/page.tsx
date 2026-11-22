@@ -5,12 +5,15 @@ import { isAiConfigured } from "@/lib/ai";
 import { listInsightReports, getQuickStats } from "@/services/insight.service";
 import type { InsightReportListItem, QuickStats } from "@/services/insight.service";
 import { GenerateInsightButton } from "./generate-insight-button";
+import type { Sector } from "@prisma/client";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
-async function loadInsights() {
+async function loadInsights(sector?: Sector) {
   try {
-    const [reports, quickStats] = await Promise.all([listInsightReports(20), getQuickStats()]);
+    const [reports, quickStats] = await Promise.all([listInsightReports(20), getQuickStats(sector)]);
     return { reports, quickStats, dbOnline: true };
   } catch {
     return { reports: [] as InsightReportListItem[], quickStats: null as QuickStats | null, dbOnline: false };
@@ -18,7 +21,8 @@ async function loadInsights() {
 }
 
 export default async function InsightsPage() {
-  const { reports, quickStats, dbOnline } = await loadInsights();
+  const sectorFilter = await getSectorFilter();
+  const { reports, quickStats, dbOnline } = await loadInsights(sectorFilter ?? undefined);
   const aiConfigured = isAiConfigured();
 
   return (
@@ -27,6 +31,7 @@ export default async function InsightsPage() {
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Insights</h1>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+          <SectorFilterNotice sector={sectorFilter} />
         </div>
         {dbOnline && <GenerateInsightButton />}
       </div>

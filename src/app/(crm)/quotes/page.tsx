@@ -11,12 +11,15 @@ import type { QuoteListItem } from "@/services/quote.service";
 import { DeleteQuoteButton } from "./delete-quote-button";
 import { getCurrentUser } from "@/lib/auth";
 import { hasRole } from "@/lib/permissions";
+import type { Sector } from "@prisma/client";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
-async function loadQuotes(status?: string): Promise<{ quotes: QuoteListItem[]; dbOnline: boolean }> {
+async function loadQuotes(status?: string, sector?: Sector): Promise<{ quotes: QuoteListItem[]; dbOnline: boolean }> {
   try {
-    return { quotes: await listQuotes(status), dbOnline: true };
+    return { quotes: await listQuotes(status, sector), dbOnline: true };
   } catch {
     return { quotes: [], dbOnline: false };
   }
@@ -26,7 +29,8 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
   const status = searchParams.status;
   const user = await getCurrentUser();
   const isAdmin = hasRole(user, "ADMIN");
-  const { quotes, dbOnline } = await loadQuotes(status);
+  const sectorFilter = await getSectorFilter();
+  const { quotes, dbOnline } = await loadQuotes(status, sectorFilter ?? undefined);
 
   return (
     <div className="space-y-4">
@@ -34,6 +38,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Quotes</h1>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+          <SectorFilterNotice sector={sectorFilter} />
         </div>
         <Button asChild>
           <Link href="/quotes/new">New quote</Link>

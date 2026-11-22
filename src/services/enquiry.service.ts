@@ -82,9 +82,9 @@ export type EnquiryDetail = {
 export type CustomerMatch = { id: string; name: string; email: string | null; phone: string | null; company: string | null };
 export type AssigneeOption = { id: string; name: string };
 
-export async function listEnquiries(): Promise<EnquiryCardItem[]> {
+export async function listEnquiries(sector?: Sector): Promise<EnquiryCardItem[]> {
   const rows = await db.enquiry.findMany({
-    where: { organisationId: ORG_ID },
+    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}) },
     include: {
       assignedTo: { select: { id: true, name: true } },
       files: { select: { id: true, url: true, thumbnailUrl: true, kind: true }, take: 4 },

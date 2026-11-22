@@ -1,3 +1,4 @@
+import type { Sector } from "@prisma/client";
 import { geocodeAddress, isMapboxServerConfigured, isWithinGB } from "@/services/geocode.service";
 import { listJobsForMap, ensurePropertyGeocoded, type MapJobItem } from "@/services/map.service";
 import { getTechnicianHome } from "@/services/user.service";
@@ -66,6 +67,11 @@ export type PlanRouteInput = {
   originSource: "geolocation" | "manual" | null;
   // Defaults to "home" when omitted — see resolveFinish.
   finishMode?: FinishMode;
+  // The top-bar sector filter, if active -- a route is only ever planned
+  // from what's currently visible on the map, same as the brief's "Map
+  // (today's jobs and the plan-day panel)" requirement. Set by the action
+  // (reads the cookie server-side), never by the client.
+  sector?: Sector;
   // Only used when finishMode is "custom"; geocoded for this plan only and
   // never saved as the technician's home address.
   customFinishAddress?: string | null;
@@ -88,7 +94,7 @@ function formatAddress(property: NonNullable<MapJobItem["property"]>): string {
 }
 
 export async function planRoute(input: PlanRouteInput): Promise<PlanRouteResult> {
-  const jobs = await listJobsForMap(input.dateISO, input.technicianId);
+  const jobs = await listJobsForMap(input.dateISO, input.technicianId, input.sector);
   if (jobs.length === 0) {
     return { ok: false, message: "No jobs scheduled for this technician on this day." };
   }

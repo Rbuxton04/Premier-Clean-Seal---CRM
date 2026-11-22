@@ -1,3 +1,4 @@
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { isAiConfigured, getAiProvider } from "@/lib/ai";
@@ -67,11 +68,16 @@ export async function computeJobHealthScores(): Promise<void> {
 
 export type QuickStats = { dueFollowUpCount: number; likelyToRebookCount: number };
 
-export async function getQuickStats(): Promise<QuickStats> {
+export async function getQuickStats(sector?: Sector): Promise<QuickStats> {
   const [dueFollowUpCount, approachingHealthy] = await Promise.all([
-    db.marketingReminder.count({ where: { organisationId: ORG_ID, status: "SCHEDULED", dueDate: { lte: new Date() } } }),
+    db.marketingReminder.count({
+      where: {
+        organisationId: ORG_ID, status: "SCHEDULED", dueDate: { lte: new Date() },
+        ...(sector ? { job: { sector } } : {}),
+      },
+    }),
     db.jobHealthScore.findMany({
-      where: { band: "YELLOW", job: { organisationId: ORG_ID, satisfactionRating: { gte: 4 }, customer: { deletedAt: null } } },
+      where: { band: "YELLOW", job: { organisationId: ORG_ID, satisfactionRating: { gte: 4 }, customer: { deletedAt: null }, ...(sector ? { sector } : {}) } },
       select: { jobId: true },
     }),
   ]);

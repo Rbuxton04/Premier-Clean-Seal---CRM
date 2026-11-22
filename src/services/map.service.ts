@@ -1,3 +1,4 @@
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { geocodeAddress, isWithinGB } from "@/services/geocode.service";
@@ -9,6 +10,7 @@ export type MapJobItem = {
   jobNumber: string;
   status: string;
   scheduledStart: Date | null;
+  sector: Sector;
   customer: { id: string; name: string };
   property: {
     id: string;
@@ -30,7 +32,7 @@ function dayRange(dateISO: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-export async function listJobsForMap(dateISO: string, technicianId?: string): Promise<MapJobItem[]> {
+export async function listJobsForMap(dateISO: string, technicianId?: string, sector?: Sector): Promise<MapJobItem[]> {
   const { start, end } = dayRange(dateISO);
   const rows = await db.job.findMany({
     where: {
@@ -40,6 +42,7 @@ export async function listJobsForMap(dateISO: string, technicianId?: string): Pr
       status: { not: "CANCELLED" },
       scheduledStart: { gte: start, lt: end },
       ...(technicianId ? { technicianId } : {}),
+      ...(sector ? { sector } : {}),
     },
     include: {
       customer: { select: { id: true, name: true } },

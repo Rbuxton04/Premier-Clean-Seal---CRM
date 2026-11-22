@@ -3,11 +3,13 @@ import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { getCurrentUser } from "@/lib/auth";
+import { getSectorCookieValue } from "@/lib/sector-filter";
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   const devMode = !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
   const user = await getCurrentUser().catch(() => null);
   const roles = user?.roles ?? [];
+  const sectorFilter = await getSectorCookieValue();
 
   // ACCOUNTANT is read-only and finance-scoped — this is the server-side
   // enforcement point for "restricted to finance routes", re-checked on
@@ -29,7 +31,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen">
       <Sidebar roles={roles} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar devMode={devMode} roles={roles} />
+        <Topbar devMode={devMode} roles={roles} sectorFilter={sectorFilter} />
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>

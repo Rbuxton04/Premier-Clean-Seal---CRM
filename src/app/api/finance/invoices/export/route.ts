@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canViewFinance } from "@/lib/permissions";
 import { financeInvoiceFilterQuerySchema, financeStatusFilterValues } from "@/validators/finance";
 import { resolveFinancePeriod, listFinanceInvoices, buildInvoicesCsv } from "@/services/finance.service";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 // Server-generated CSV export for the accountant's own software (Xero,
 // QuickBooks, Sage, a spreadsheet, ...). Role-checked here explicitly since
@@ -28,7 +29,8 @@ export async function GET(req: Request): Promise<NextResponse> {
   const period = resolveFinancePeriod(preset, from, to);
   const statusFilter = financeStatusFilterValues.find((s) => s === status);
 
-  const rows = await listFinanceInvoices({ status: statusFilter, from: period.from, to: period.to });
+  const sector = await getSectorFilter();
+  const rows = await listFinanceInvoices({ status: statusFilter, from: period.from, to: period.to, sector: sector ?? undefined });
   const csv = buildInvoicesCsv(rows);
 
   return new NextResponse(csv, {

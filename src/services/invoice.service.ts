@@ -56,10 +56,11 @@ export type InvoiceListFilters = {
   status?: PaymentStatus;
   /** Matched against invoice number, customer name (both contains/insensitive), and amount (exact, if q parses as a plain number). */
   q?: string;
+  sector?: Sector;
 };
 
 export async function listInvoices(filters: InvoiceListFilters = {}): Promise<InvoiceListItem[]> {
-  const { from, to, customerId, status, q } = filters;
+  const { from, to, customerId, status, q, sector } = filters;
   const now = new Date();
   const trimmedQ = q?.trim();
   // Decimal columns can't be substring-matched by Prisma without raw SQL, so
@@ -74,6 +75,7 @@ export async function listInvoices(filters: InvoiceListFilters = {}): Promise<In
   ];
   if (from || to) conditions.push({ createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } });
   if (customerId) conditions.push({ customerId });
+  if (sector) conditions.push({ sector });
   if (status === "OVERDUE") {
     // Same "overdue" definition as the Finance area (finance.service.ts):
     // explicitly OVERDUE, or unpaid/partially-paid and past its due date --

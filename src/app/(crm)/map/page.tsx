@@ -6,6 +6,9 @@ import { listTechnicians, type TechnicianOption } from "@/services/job.service";
 import { listJobsForMap, ensurePropertyGeocoded, type MapJobItem } from "@/services/map.service";
 import { getTechnicianHome } from "@/services/user.service";
 import { MapView } from "./map-view";
+import type { Sector } from "@prisma/client";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +18,9 @@ function todayISO(): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function loadMapData(dateISO: string, technicianId?: string) {
+async function loadMapData(dateISO: string, technicianId?: string, sector?: Sector) {
   try {
-    const [technicians, jobs] = await Promise.all([listTechnicians(), listJobsForMap(dateISO, technicianId)]);
+    const [technicians, jobs] = await Promise.all([listTechnicians(), listJobsForMap(dateISO, technicianId, sector)]);
 
     // Pins render immediately with whatever coordinates are already cached —
     // any property missing lat/lng gets geocoded here without blocking this
@@ -43,7 +46,8 @@ export default async function MapPage({ searchParams }: { searchParams: { date?:
   const isTechnicianOnly = hasRole(user, "TECHNICIAN") && !hasAnyRole(user, ["ADMIN", "OFFICE"]);
   const technicianId = isTechnicianOnly ? user!.id : searchParams.technicianId;
 
-  const { technicians, jobs, dbOnline } = await loadMapData(dateISO, technicianId);
+  const sectorFilter = await getSectorFilter();
+  const { technicians, jobs, dbOnline } = await loadMapData(dateISO, technicianId, sectorFilter ?? undefined);
   const technicianHome = dbOnline && technicianId ? await getTechnicianHome(technicianId).catch(() => null) : null;
 
   return (
@@ -51,6 +55,7 @@ export default async function MapPage({ searchParams }: { searchParams: { date?:
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Map &amp; route planner</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

@@ -4,6 +4,8 @@ import { isAiConfigured } from "@/lib/ai";
 import { listTags } from "@/services/tag.service";
 import { listTechnicians } from "@/services/job.service";
 import { SearchApp } from "./search-app";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +21,14 @@ async function loadOptions() {
 export default async function SearchPage({ searchParams }: { searchParams: { q?: string } }) {
   const { tags, technicians, dbOnline } = await loadOptions();
   const aiConfigured = isAiConfigured();
+  const sectorFilter = await getSectorFilter();
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight">Search</h1>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <SectorFilterNotice sector={sectorFilter} />
       </div>
 
       {!dbOnline && (

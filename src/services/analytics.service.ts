@@ -1,3 +1,4 @@
+import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { enquiryStages } from "@/validators/enquiry";
@@ -46,17 +47,20 @@ export type MonthlyRevenue = { month: string; revenue: number };
  * that don't yet have an invoice at all — covers any legacy completed jobs
  * from before Milestone 6 rather than silently under-reporting revenue.
  */
-export async function revenueByMonth(months = 12): Promise<MonthlyRevenue[]> {
+export async function revenueByMonth(months = 12, sector?: Sector): Promise<MonthlyRevenue[]> {
   const start = startOfMonthsAgo(months - 1);
   const monthKeys = monthKeysFrom(start, months);
 
   const [invoices, jobsWithoutInvoice] = await Promise.all([
     db.invoice.findMany({
-      where: { paidAt: { gte: start }, customer: { organisationId: ORG_ID }, deletedAt: null },
+      where: { paidAt: { gte: start }, customer: { organisationId: ORG_ID }, deletedAt: null, ...(sector ? { sector } : {}) },
       select: { paidAt: true, amount: true },
     }),
     db.job.findMany({
-      where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", actualEnd: { gte: start }, invoice: null },
+      where: {
+        organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", actualEnd: { gte: start }, invoice: null,
+        ...(sector ? { sector } : {}),
+      },
       select: { actualEnd: true, price: true },
     }),
   ]);
@@ -82,12 +86,12 @@ export async function revenueByMonth(months = 12): Promise<MonthlyRevenue[]> {
 
 export type MonthlyJobs = { month: string; count: number };
 
-export async function jobsByMonth(months = 12): Promise<MonthlyJobs[]> {
+export async function jobsByMonth(months = 12, sector?: Sector): Promise<MonthlyJobs[]> {
   const start = startOfMonthsAgo(months - 1);
   const monthKeys = monthKeysFrom(start, months);
 
   const jobs = await db.job.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: start } },
+    where: { organisationId: ORG_ID, deletedAt: null, createdAt: { gte: start }, ...(sector ? { sector } : {}) },
     select: { createdAt: true },
   });
 
@@ -107,10 +111,10 @@ export async function jobsByMonth(months = 12): Promise<MonthlyJobs[]> {
 export type FunnelStage = { stage: string; count: number };
 export type LeadConversion = { funnel: FunnelStage[]; totalEnquiries: number; convertedCount: number; conversionPct: number };
 
-export async function leadConversion(): Promise<LeadConversion> {
+export async function leadConversion(sector?: Sector): Promise<LeadConversion> {
   const grouped = await db.enquiry.groupBy({
     by: ["stage"],
-    where: { organisationId: ORG_ID },
+    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}) },
     _count: { _all: true },
   });
 
@@ -145,9 +149,9 @@ export type ColourUsage = { colour: string; count: number; pct: number };
  * mostProfitableServices, which applies the same completed + not-deleted
  * filter.
  */
-export async function topColours(limit = 8): Promise<ColourUsage[]> {
+export async function topColours(limit = 8, sector?: Sector): Promise<ColourUsage[]> {
   const usages = await db.materialUsage.findMany({
-    where: { job: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" } },
+    where: { job: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) } },
     select: { product: { select: { colour: true } } },
   });
 
@@ -164,9 +168,9 @@ export async function topColours(limit = 8): Promise<ColourUsage[]> {
 export type ProductUsage = { product: string; count: number };
 
 /** Same completed + not-deleted rule as topColours -- see comment above. */
-export async function topProducts(limit = 8): Promise<ProductUsage[]> {
+export async function topProducts(limit = 8, sector?: Sector): Promise<ProductUsage[]> {
   const usages = await db.materialUsage.findMany({
-    where: { job: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" } },
+    where: { job: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) } },
     select: { product: { select: { manufacturer: true, name: true } } },
   });
 
@@ -195,9 +199,9 @@ export type ServiceProfitability = {
   estMarginPct: number | null;
 };
 
-export async function mostProfitableServices(): Promise<ServiceProfitability[]> {
+export async function mostProfitableServices(sector?: Sector): Promise<ServiceProfitability[]> {
   const jobs = await db.job.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" },
+    where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) },
     select: { price: true, materials: { take: 1, select: { applicationArea: true, cost: true } } },
   });
 
@@ -241,12 +245,12 @@ export type MonthlyRepeatRevenue = { month: string; newRevenue: number; repeatRe
  * all time) as "new" revenue and every job after that as "repeat" revenue,
  * then buckets by month within the requested window.
  */
-export async function repeatRevenueByMonth(months = 12): Promise<MonthlyRepeatRevenue[]> {
+export async function repeatRevenueByMonth(months = 12, sector?: Sector): Promise<MonthlyRepeatRevenue[]> {
   const start = startOfMonthsAgo(months - 1);
   const monthKeys = monthKeysFrom(start, months);
 
   const allCompleted = await db.job.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" },
+    where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) },
     select: { customerId: true, price: true, actualEnd: true, createdAt: true },
     orderBy: { createdAt: "asc" },
   });
@@ -272,8 +276,8 @@ export async function repeatRevenueByMonth(months = 12): Promise<MonthlyRepeatRe
   });
 }
 
-export async function repeatCustomerPct(): Promise<number> {
-  const jobs = await db.job.findMany({ where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" }, select: { customerId: true } });
+export async function repeatCustomerPct(sector?: Sector): Promise<number> {
+  const jobs = await db.job.findMany({ where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) }, select: { customerId: true } });
   const counts = new Map<string, number>();
   for (const j of jobs) counts.set(j.customerId, (counts.get(j.customerId) ?? 0) + 1);
 
@@ -286,8 +290,8 @@ export async function repeatCustomerPct(): Promise<number> {
 // Simple scalar aggregates
 // ---------------------------------------------------------------------------
 
-export async function avgJobValue(): Promise<number> {
-  const result = await db.job.aggregate({ where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED" }, _avg: { price: true } });
+export async function avgJobValue(sector?: Sector): Promise<number> {
+  const result = await db.job.aggregate({ where: { organisationId: ORG_ID, deletedAt: null, status: "COMPLETED", ...(sector ? { sector } : {}) }, _avg: { price: true } });
   return Number(result._avg.price ?? 0);
 }
 

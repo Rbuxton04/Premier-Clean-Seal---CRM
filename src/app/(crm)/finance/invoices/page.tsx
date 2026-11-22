@@ -10,17 +10,21 @@ import { financeStatusFilterValues } from "@/validators/finance";
 import { listFinanceInvoices, type FinanceInvoiceRow } from "@/services/finance.service";
 import { PeriodSelector } from "../period-selector";
 import { parsePeriod } from "../parse-period";
+import { SectorBadge } from "@/components/sector-badge";
+import { getSectorFilter } from "@/lib/sector-filter";
+import type { Sector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 async function loadInvoices(
-  searchParams: Record<string, string | string[] | undefined>
+  searchParams: Record<string, string | string[] | undefined>,
+  sector?: Sector
 ): Promise<{ rows: FinanceInvoiceRow[]; status?: string } | null> {
   try {
     const period = parsePeriod(searchParams);
     const statusParam = Array.isArray(searchParams.status) ? searchParams.status[0] : searchParams.status;
     const status = financeStatusFilterValues.find((s) => s === statusParam);
-    const rows = await listFinanceInvoices({ status, from: period.from, to: period.to });
+    const rows = await listFinanceInvoices({ status, from: period.from, to: period.to, sector });
     return { rows, status };
   } catch {
     return null;
@@ -28,7 +32,8 @@ async function loadInvoices(
 }
 
 export default async function FinanceInvoicesPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const data = await loadInvoices(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const data = await loadInvoices(searchParams, sectorFilter ?? undefined);
   const period = parsePeriod(searchParams);
 
   if (!data) {
@@ -89,7 +94,10 @@ export default async function FinanceInvoicesPage({ searchParams }: { searchPara
             {data.rows.map((inv) => (
               <TableRow key={inv.id} className={inv.deletedAt ? "opacity-60" : undefined}>
                 <TableCell className="font-medium">
-                  {inv.invoiceNumber}
+                  <span className="inline-flex items-center gap-1.5">
+                    <SectorBadge sector={inv.sector} />
+                    {inv.invoiceNumber}
+                  </span>
                   {inv.deletedAt && <Badge variant="outline" className="ml-2">Voided</Badge>}
                 </TableCell>
                 <TableCell>

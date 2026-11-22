@@ -15,9 +15,15 @@ import { SECTOR_COOKIE_NAME, type SectorCookieValue } from "./sector";
 
 /** Server-only -- reads the top-bar switch's cookie. null means "All" (no filter); otherwise the Sector every list/service call should be filtered to. */
 export async function getSectorFilter(): Promise<Sector | null> {
-  const store = await cookies();
-  const value = store.get(SECTOR_COOKIE_NAME)?.value as SectorCookieValue | undefined;
+  const value = await getSectorCookieValue();
   if (value === "domestic") return "DOMESTIC";
   if (value === "commercial") return "COMMERCIAL";
   return null;
+}
+
+/** The raw cookie value, for rendering the switch itself (which segment is active) -- getSectorFilter() above is what every list/service call should use instead. */
+export async function getSectorCookieValue(): Promise<SectorCookieValue> {
+  const store = await cookies();
+  const value = store.get(SECTOR_COOKIE_NAME)?.value;
+  return value === "domestic" || value === "commercial" ? value : "all";
 }

@@ -53,11 +53,12 @@ export type CustomerListItem = {
   _count: { properties: number; jobs: number };
 };
 
-export async function listCustomers(query?: string, tagIds?: string[]): Promise<CustomerListItem[]> {
+export async function listCustomers(query?: string, tagIds?: string[], sector?: Sector): Promise<CustomerListItem[]> {
   const rows = await db.customer.findMany({
     where: {
       organisationId: ORG_ID,
       deletedAt: null,
+      ...(sector ? { sector } : {}),
       ...(tagIds && tagIds.length > 0 ? { tags: { some: { id: { in: tagIds } } } } : {}),
       ...(query
         ? {

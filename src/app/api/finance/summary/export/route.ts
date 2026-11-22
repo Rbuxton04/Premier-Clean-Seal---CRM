@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canViewFinance } from "@/lib/permissions";
 import { financePeriodQuerySchema } from "@/validators/finance";
 import { resolveFinancePeriod, getFinanceOverview, buildSummaryCsv } from "@/services/finance.service";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,8 @@ export async function GET(req: Request): Promise<NextResponse> {
   const { period: preset, from, to } = parsed.success ? parsed.data : { period: "month" as const, from: undefined, to: undefined };
   const period = resolveFinancePeriod(preset, from, to);
 
-  const overview = await getFinanceOverview(period);
+  const sector = await getSectorFilter();
+  const overview = await getFinanceOverview(period, sector ?? undefined);
   const csv = buildSummaryCsv(overview);
 
   return new NextResponse(csv, {

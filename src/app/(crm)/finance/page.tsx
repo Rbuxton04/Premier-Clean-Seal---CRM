@@ -3,15 +3,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { formatGBP } from "@/lib/utils";
+import type { Sector } from "@prisma/client";
 import { getFinanceOverview, type FinanceOverview } from "@/services/finance.service";
 import { PeriodSelector } from "./period-selector";
 import { parsePeriod } from "./parse-period";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
-async function loadOverview(searchParams: Record<string, string | string[] | undefined>): Promise<FinanceOverview | null> {
+async function loadOverview(searchParams: Record<string, string | string[] | undefined>, sector?: Sector): Promise<FinanceOverview | null> {
   try {
-    return await getFinanceOverview(parsePeriod(searchParams));
+    return await getFinanceOverview(parsePeriod(searchParams), sector);
   } catch {
     return null;
   }
@@ -32,7 +34,8 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
 }
 
 export default async function FinanceOverviewPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const overview = await loadOverview(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const overview = await loadOverview(searchParams, sectorFilter ?? undefined);
 
   if (!overview) {
     return <p className="text-sm text-muted-foreground">Couldn&apos;t load finance figures right now — try again shortly.</p>;

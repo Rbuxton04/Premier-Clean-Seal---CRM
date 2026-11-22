@@ -7,6 +7,7 @@ import { planRoute, type PlanRouteResult } from "@/services/route.service";
 import { geocodeAddress, type GeocodeResult } from "@/services/geocode.service";
 import { regeocodeBadProperties, type RegeocodeSummary } from "@/services/map.service";
 import { setTechnicianHomeAddress } from "@/services/user.service";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 /**
  * "Plan my day" is available to the office (any technician) and to a
@@ -28,6 +29,7 @@ export async function planMyDayAction(input: unknown): Promise<PlanRouteResult> 
     return { ok: false, message: "You do not have permission to plan routes." };
   }
 
+  const sector = await getSectorFilter();
   return planRoute({
     technicianId: parsed.data.technicianId,
     dateISO: parsed.data.dateISO,
@@ -35,6 +37,7 @@ export async function planMyDayAction(input: unknown): Promise<PlanRouteResult> 
     originSource: parsed.data.originSource ?? null,
     finishMode: parsed.data.finishMode,
     customFinishAddress: parsed.data.customFinishAddress ?? null,
+    sector: sector ?? undefined,
   });
 }
 

@@ -78,9 +78,13 @@ const detailInclude = {
   job: { select: { id: true } },
 };
 
-export async function listQuotes(status?: string): Promise<QuoteListItem[]> {
+export async function listQuotes(status?: string, sector?: Sector): Promise<QuoteListItem[]> {
   const rows = await db.quote.findMany({
-    where: { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, ...(status ? { status: status as QuoteStatus } : {}) },
+    where: {
+      organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null },
+      ...(status ? { status: status as QuoteStatus } : {}),
+      ...(sector ? { sector } : {}),
+    },
     include: { customer: { select: { id: true, name: true, company: true } } },
     orderBy: { createdAt: "desc" },
   });

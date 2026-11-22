@@ -13,12 +13,15 @@ import { JobFilters } from "./job-filters";
 import { DeleteJobButton } from "./delete-job-button";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole, hasAnyRole } from "@/lib/permissions";
+import type { Sector } from "@prisma/client";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 
 export const dynamic = "force-dynamic";
 
-async function loadJobs(status?: string, technicianId?: string) {
+async function loadJobs(status?: string, technicianId?: string, sector?: Sector) {
   try {
-    const [jobs, technicians] = await Promise.all([listJobs(status, technicianId), listTechnicians()]);
+    const [jobs, technicians] = await Promise.all([listJobs(status, technicianId, sector), listTechnicians()]);
     return { jobs, technicians, dbOnline: true };
   } catch {
     return { jobs: [] as JobListItem[], technicians: [] as Awaited<ReturnType<typeof listTechnicians>>, dbOnline: false };
@@ -35,7 +38,8 @@ export default async function JobsPage({ searchParams }: { searchParams: { statu
   const technicianId = isTechnicianOnly ? user!.id : searchParams.technicianId;
   const showFinancials = canViewFinancials(user?.roles ?? []);
   const isAdmin = hasRole(user, "ADMIN");
-  const { jobs, technicians, dbOnline } = await loadJobs(status, technicianId);
+  const sectorFilter = await getSectorFilter();
+  const { jobs, technicians, dbOnline } = await loadJobs(status, technicianId, sectorFilter ?? undefined);
 
   return (
     <div className="space-y-4">
@@ -43,6 +47,7 @@ export default async function JobsPage({ searchParams }: { searchParams: { statu
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Jobs</h1>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+          <SectorFilterNotice sector={sectorFilter} />
         </div>
         <Button asChild>
           <Link href="/jobs/new"><Plus className="h-4 w-4" /> New job</Link>

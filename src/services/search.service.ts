@@ -1,4 +1,4 @@
-import type { Prisma, JobStatus, WorkType, ApplicationArea, PropertyType, EnquiryStage } from "@prisma/client";
+import type { Prisma, JobStatus, WorkType, ApplicationArea, PropertyType, EnquiryStage, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { isAiConfigured, getAiProvider } from "@/lib/ai";
@@ -53,8 +53,8 @@ export type JobSearchResult = {
   materials: Array<{ applicationArea: string; product: { manufacturer: string; name: string; colour: string } }>;
 };
 
-async function searchJobs(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number): Promise<JobSearchResult[]> {
-  const where: Prisma.JobWhereInput = { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null } };
+async function searchJobs(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number, sector?: Sector): Promise<JobSearchResult[]> {
+  const where: Prisma.JobWhereInput = { organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null }, ...(sector ? { sector } : {}) };
 
   const status = normalizeEnum(filters.status, jobStatuses);
   if (status) where.status = status as JobStatus;
@@ -119,8 +119,8 @@ export type CustomerSearchResult = {
   _count: { jobs: number; properties: number };
 };
 
-async function searchCustomers(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number): Promise<CustomerSearchResult[]> {
-  const where: Prisma.CustomerWhereInput = { organisationId: ORG_ID, deletedAt: null };
+async function searchCustomers(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number, sector?: Sector): Promise<CustomerSearchResult[]> {
+  const where: Prisma.CustomerWhereInput = { organisationId: ORG_ID, deletedAt: null, ...(sector ? { sector } : {}) };
 
   if (filters.tag) where.tags = { some: { name: { contains: filters.tag, mode: "insensitive" } } };
 
@@ -213,8 +213,8 @@ export type EnquirySearchResult = {
   customer: { id: string; name: string } | null;
 };
 
-async function searchEnquiries(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number): Promise<EnquirySearchResult[]> {
-  const where: Prisma.EnquiryWhereInput = { organisationId: ORG_ID };
+async function searchEnquiries(filters: SearchFilters, sort: "newest" | "oldest" | undefined, limit: number, sector?: Sector): Promise<EnquirySearchResult[]> {
+  const where: Prisma.EnquiryWhereInput = { organisationId: ORG_ID, ...(sector ? { sector } : {}) };
 
   const workType = normalizeEnum(filters.workType, workTypes);
   if (workType) where.workTypes = { has: workType as WorkType };
@@ -261,17 +261,24 @@ export type SearchResults =
   | { entity: "properties"; items: PropertySearchResult[] }
   | { entity: "enquiries"; items: EnquirySearchResult[] };
 
-export async function runSearch(query: SearchQuery, limit = DEFAULT_LIMIT): Promise<SearchResults> {
+/**
+ * sector is the top-bar filter, applied on top of whatever the AI/keyword
+ * parse already put in query.filters -- never user-overridable by typing
+ * "all sectors" into the search box, same as every other list this brief
+ * covers. Properties are exempt, same as the Properties page itself (see
+ * the brief's "Properties/hotels... are not filtered").
+ */
+export async function runSearch(query: SearchQuery, limit = DEFAULT_LIMIT, sector?: Sector): Promise<SearchResults> {
   const sort = query.sort ?? undefined;
   switch (query.entity) {
     case "jobs":
-      return { entity: "jobs", items: await searchJobs(query.filters, sort, limit) };
+      return { entity: "jobs", items: await searchJobs(query.filters, sort, limit, sector) };
     case "customers":
-      return { entity: "customers", items: await searchCustomers(query.filters, sort, limit) };
+      return { entity: "customers", items: await searchCustomers(query.filters, sort, limit, sector) };
     case "properties":
       return { entity: "properties", items: await searchProperties(query.filters, sort, limit) };
     case "enquiries":
-      return { entity: "enquiries", items: await searchEnquiries(query.filters, sort, limit) };
+      return { entity: "enquiries", items: await searchEnquiries(query.filters, sort, limit, sector) };
   }
 }
 
@@ -290,14 +297,14 @@ function keywordFallbackQuery(question: string): SearchQuery {
   return { entity: "customers", filters: { textContains: question }, sort: undefined, clarification: undefined };
 }
 
-async function runKeywordFallback(question: string): Promise<SearchOutcome> {
+async function runKeywordFallback(question: string, sector?: Sector): Promise<SearchOutcome> {
   const query = keywordFallbackQuery(question);
-  return { query, results: await runSearch(query), understood: false };
+  return { query, results: await runSearch(query, DEFAULT_LIMIT, sector), understood: false };
 }
 
 /** The only entry point that touches the AI adapter for search — everything downstream is validated. */
-export async function parseAndSearch(question: string): Promise<SearchOutcome> {
-  if (!isAiConfigured()) return runKeywordFallback(question);
+export async function parseAndSearch(question: string, sector?: Sector): Promise<SearchOutcome> {
+  if (!isAiConfigured()) return runKeywordFallback(question, sector);
 
   try {
     const [tags, technicians] = await Promise.all([listTags(), listTechnicians()]);
@@ -310,15 +317,15 @@ export async function parseAndSearch(question: string): Promise<SearchOutcome> {
     });
 
     const parsed = searchQuerySchema.safeParse(raw);
-    if (!parsed.success) return runKeywordFallback(question);
+    if (!parsed.success) return runKeywordFallback(question, sector);
 
     if (parsed.data.clarification) {
       return { query: parsed.data, results: { entity: parsed.data.entity, items: [] } as SearchResults, understood: true, clarification: parsed.data.clarification };
     }
 
-    return { query: parsed.data, results: await runSearch(parsed.data), understood: true };
+    return { query: parsed.data, results: await runSearch(parsed.data, DEFAULT_LIMIT, sector), understood: true };
   } catch (err) {
     console.error("AI search parse failed, falling back to a keyword search", err);
-    return runKeywordFallback(question);
+    return runKeywordFallback(question, sector);
   }
 }

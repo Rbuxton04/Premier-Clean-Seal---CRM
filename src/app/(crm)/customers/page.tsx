@@ -6,6 +6,8 @@ import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SectorBadge } from "@/components/sector-badge";
+import { SectorFilterNotice } from "@/components/sector-filter-notice";
+import { getSectorFilter } from "@/lib/sector-filter";
 import { formatGBP } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
@@ -17,11 +19,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: { 
   const q = searchParams.q?.trim();
   const tagIds = searchParams.tag ? (Array.isArray(searchParams.tag) ? searchParams.tag : [searchParams.tag]) : [];
 
+  const sectorFilter = await getSectorFilter();
   let customers: Awaited<ReturnType<typeof listCustomers>> = [];
   let tags: Awaited<ReturnType<typeof listTags>> = [];
   let dbError = false;
   try {
-    [customers, tags] = await Promise.all([listCustomers(q, tagIds), listTags()]);
+    [customers, tags] = await Promise.all([listCustomers(q, tagIds, sectorFilter ?? undefined), listTags()]);
   } catch {
     dbError = true;
   }
@@ -32,6 +35,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: { 
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Customers</h1>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+          <SectorFilterNotice sector={sectorFilter} />
         </div>
         <div className="flex gap-2">
           <Button variant="outline" asChild><Link href="/settings/tags">Manage tags</Link></Button>

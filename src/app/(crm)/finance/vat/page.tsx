@@ -4,19 +4,22 @@ import { formatGBP } from "@/lib/utils";
 import { getFinanceOverview, type FinanceOverview } from "@/services/finance.service";
 import { PeriodSelector } from "../period-selector";
 import { parsePeriod } from "../parse-period";
+import { getSectorFilter } from "@/lib/sector-filter";
+import type { Sector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-async function loadOverview(searchParams: Record<string, string | string[] | undefined>): Promise<FinanceOverview | null> {
+async function loadOverview(searchParams: Record<string, string | string[] | undefined>, sector?: Sector): Promise<FinanceOverview | null> {
   try {
-    return await getFinanceOverview(parsePeriod(searchParams));
+    return await getFinanceOverview(parsePeriod(searchParams), sector);
   } catch {
     return null;
   }
 }
 
 export default async function FinanceVatPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const overview = await loadOverview(searchParams);
+  const sectorFilter = await getSectorFilter();
+  const overview = await loadOverview(searchParams, sectorFilter ?? undefined);
 
   if (!overview) {
     return <p className="text-sm text-muted-foreground">Couldn&apos;t load the VAT summary right now — try again shortly.</p>;
