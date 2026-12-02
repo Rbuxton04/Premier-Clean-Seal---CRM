@@ -118,7 +118,7 @@ export function InvoiceFilters({ customers }: { customers: CustomerOption[] }) {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search number, customer or amount…"
+            placeholder="Search number, customer, PO or amount…"
             aria-label="Search invoices"
             className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />

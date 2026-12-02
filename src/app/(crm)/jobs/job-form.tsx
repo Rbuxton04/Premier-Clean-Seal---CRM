@@ -122,6 +122,11 @@ export function JobForm({ customers, technicians }: { customers: CustomerForJobP
       </div>
 
       <div className="space-y-1.5">
+        <Label htmlFor="poNumber">PO / order number</Label>
+        <Input id="poNumber" name="poNumber" placeholder="Only needed for jobs without a quote to default it from" />
+      </div>
+
+      <div className="space-y-1.5">
         <Label htmlFor="notes">Notes</Label>
         <Textarea id="notes" name="notes" rows={3} />
       </div>

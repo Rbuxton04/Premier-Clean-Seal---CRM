@@ -184,6 +184,11 @@ model Customer {
   // block), so each Enquiry/Quote/Job/Invoice carries its own sector too
   // and can differ from this one. See src/lib/sector.ts.
   sector         Sector
+  // Phase 2A, section 3 -- "This customer needs a PO/order number before
+  // we invoice them." Shown and editable for commercial customers; drives
+  // the required-PO warnings on the public quote approval page, the job
+  // page, and before sending an invoice.
+  poRequired     Boolean @default(false)
 
   properties     Property[]
   enquiries      Enquiry[]
@@ -423,6 +428,11 @@ model Quote {
   depositAmount  Decimal?    @db.Decimal(12, 2)
   terms          String?
   warrantyMonths Int?
+  // Phase 2A, section 3 -- the customer's own PO/order number, captured on
+  // the public approval page (required there when Customer.poRequired),
+  // or set directly by staff. Flows to Job.poNumber at conversion, then
+  // Invoice.poNumber at completion.
+  customerReference String?
   pdfUrl         String?
   approvalToken  String?     @unique
   approvedAt     DateTime?
@@ -552,6 +562,10 @@ model Job {
   depositPaid    Decimal       @default(0) @db.Decimal(12, 2)
   balanceDue     Decimal       @default(0) @db.Decimal(12, 2)
   paymentStatus  PaymentStatus @default(UNPAID)
+  // Phase 2A, section 3 -- defaults from the quote's customerReference at
+  // conversion; editable afterwards. Flows to Invoice.poNumber at
+  // completion. See Customer.poRequired for the warning this backs.
+  poNumber       String?
 
   notes              String?
   internalNotes      String?
@@ -751,6 +765,10 @@ model Invoice {
   // the comment at the top of invoice.service.ts); tenancy is scoped
   // through the customer relation instead.
   sector         Sector
+  // Phase 2A, section 3 -- defaults from the job's poNumber at creation;
+  // editable afterwards. Searchable on the invoices list, shown on the
+  // PDF/email as "Your reference", and on CSV exports.
+  poNumber       String?
   subtotal       Decimal       @db.Decimal(12, 2)
   vatApplied     Boolean       @default(false)
   vatRatePercent Decimal       @default(0) @db.Decimal(5, 2)

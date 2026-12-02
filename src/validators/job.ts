@@ -51,6 +51,9 @@ export const jobFormSchema = z.object({
   // back to computing it (the property's type, else the customer's) when
   // it's missing -- see the comment there.
   sector: z.enum(sectors).optional(),
+  // Phase 2A, section 3 -- defaults from the quote's customerReference when
+  // converting one; set directly here for a job created without a quote.
+  poNumber: z.string().max(100).optional(),
 });
 export type JobFormInput = z.infer<typeof jobFormSchema>;
 
@@ -69,5 +72,6 @@ export const jobUpdateSchema = z.object({
   // form), but optional here since other callers of this schema don't touch it.
   isExternal: z.boolean().optional(),
   sector: z.enum(sectors).optional(),
+  poNumber: z.string().max(100).optional(),
 });
 export type JobUpdateInput = z.infer<typeof jobUpdateSchema>;

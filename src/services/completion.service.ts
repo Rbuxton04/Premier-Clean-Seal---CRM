@@ -225,6 +225,8 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       // so there is no "else the customer's" branch to reach in practice,
       // but see the schema comment on Invoice.sector for the stated rule.
       sector: job.sector,
+      // Phase 2A, section 3 -- defaults from the job's own PO number.
+      poNumber: job.poNumber,
       subtotal: totals.subtotal,
       vatApplied: totals.vatApplied,
       vatRatePercent: totals.vatRatePercent,
@@ -245,6 +247,7 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       customerName: job.customer.name,
       customerCompany: job.customer.company,
       propertyAddress: job.property ? `${job.property.addressLine1}, ${job.property.postcode}` : null,
+      poNumber: job.poNumber,
       lines,
       subtotal: totals.subtotal,
       vatApplied: totals.vatApplied,

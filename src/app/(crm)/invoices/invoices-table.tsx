@@ -76,6 +76,7 @@ export function InvoicesTable({ invoices, isAdmin }: { invoices: InvoiceListItem
             <TableHead>Number</TableHead>
             <TableHead>Customer</TableHead>
             <TableHead>Job</TableHead>
+            <TableHead>PO</TableHead>
             <TableHead>Due date</TableHead>
             <TableHead className="text-right">Amount</TableHead>
             <TableHead>Status</TableHead>
@@ -106,6 +107,7 @@ export function InvoicesTable({ invoices, isAdmin }: { invoices: InvoiceListItem
               <TableCell>
                 {inv.job ? <Link href={`/jobs/${inv.job.id}`} className="text-primary hover:underline">{inv.job.jobNumber}</Link> : "—"}
               </TableCell>
+              <TableCell className="text-xs text-muted-foreground">{inv.poNumber ?? "—"}</TableCell>
               <TableCell>{new Date(inv.dueDate).toLocaleDateString("en-GB")}</TableCell>
               <TableCell className="text-right">{formatGBP(Number(inv.amount))}</TableCell>
               <TableCell>

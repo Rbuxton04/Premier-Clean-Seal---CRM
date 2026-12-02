@@ -194,6 +194,28 @@ export async function reorderLineItemsAction(invoiceId: string, orderedLineIds: 
   }
 }
 
+export type UpdatePoState = { ok: boolean; message: string } | null;
+
+/** Phase 2A, section 3. */
+export async function updateInvoicePoNumberAction(invoiceId: string, _prev: UpdatePoState, formData: FormData): Promise<UpdatePoState> {
+  try {
+    await requirePermission("invoices", "update");
+    const poNumber = String(formData.get("poNumber") ?? "").trim() || null;
+    const result = await InvoiceService.updateInvoicePoNumber(invoiceId, poNumber);
+    const { userId, ip } = await actorContext();
+    await writeAudit({
+      userId, action: "UPDATE", resource: "invoice.poNumber", resourceId: invoiceId,
+      before: { poNumber: result.previousPoNumber }, after: { poNumber }, ip,
+    });
+    revalidatePath(`/invoices/${invoiceId}`);
+    revalidatePath("/invoices");
+    return { ok: true, message: "Saved" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
 export type UnlockState = { ok: boolean; message: string } | null;
 
 /** Admin-only -- the reason goes in the audit log, not stored on the invoice itself. */

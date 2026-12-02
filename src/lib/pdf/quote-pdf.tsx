@@ -30,6 +30,8 @@ export type QuotePdfData = {
   depositAmount: number | null;
   terms: string | null;
   warrantyMonths: number | null;
+  /** Phase 2A, section 3 -- the customer's own PO/order number. */
+  customerReference: string | null;
   approvalUrl?: string;
 };
 
@@ -115,6 +117,7 @@ function QuoteDocument({ data, logoSrc }: { data: QuotePdfData; logoSrc: string 
             <Text style={styles.quoteNumber}>{data.quoteNumber}</Text>
             <Text style={styles.metaLine}>Issued {data.createdAt.toLocaleDateString("en-GB")}</Text>
             {data.expiresAt && <Text style={styles.metaLine}>Valid until {data.expiresAt.toLocaleDateString("en-GB")}</Text>}
+            {data.customerReference && <Text style={styles.metaLine}>Your reference: {data.customerReference}</Text>}
           </View>
         </View>
 

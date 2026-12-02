@@ -35,6 +35,7 @@ function parseQuoteForm(formData: FormData) {
     depositAmount: formData.get("depositAmount") || undefined,
     terms: formData.get("terms") || undefined,
     warrantyMonths: formData.get("warrantyMonths") || undefined,
+    customerReference: formData.get("customerReference") || undefined,
     lineItems,
   });
 }

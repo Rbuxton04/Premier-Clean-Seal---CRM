@@ -130,6 +130,7 @@ async function EditableQuote({ quoteId }: { quoteId: string }) {
         terms: quote.terms ?? "",
         warrantyMonths: quote.warrantyMonths ?? org.defaultWarrantyMonths,
         sector: quote.sector,
+        customerReference: quote.customerReference ?? undefined,
         depositAmount: quote.depositAmount != null ? Number(quote.depositAmount) : undefined,
         lineItems: quote.lineItems.map((i) => ({ description: i.description, quantity: Number(i.quantity), unit: i.unit, unitPrice: Number(i.unitPrice) })),
       }}

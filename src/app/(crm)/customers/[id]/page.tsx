@@ -156,6 +156,8 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
                         notes: customer.notes ?? undefined,
                         marketingEmail: customer.marketingEmail,
                         marketingSms: customer.marketingSms,
+                        sector: customer.sector,
+                        poRequired: customer.poRequired,
                       }}
                     />
                   </div>

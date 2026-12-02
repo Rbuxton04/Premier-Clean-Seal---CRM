@@ -19,6 +19,7 @@ export type CustomerWithDetail = {
   consentAt: Date | null;
   totalSpend: unknown;
   sector: Sector;
+  poRequired: boolean;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -113,6 +114,7 @@ export async function createCustomer(data: CustomerCreateInput) {
       marketingSms: data.marketingSms,
       consentAt: data.marketingEmail || data.marketingSms ? new Date() : null,
       sector: data.sector,
+      poRequired: data.poRequired,
     },
   });
   await db.timelineEvent.create({
@@ -132,6 +134,7 @@ export async function updateCustomer(id: string, data: CustomerInput) {
       notes: data.notes || null,
       marketingEmail: data.marketingEmail,
       marketingSms: data.marketingSms,
+      poRequired: data.poRequired,
     },
   });
 }

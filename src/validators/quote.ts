@@ -48,12 +48,18 @@ export const quoteFormSchema = z.object({
   depositAmount: z.coerce.number().nonnegative().optional(),
   terms: z.string().optional(),
   warrantyMonths: z.coerce.number().int().nonnegative().optional(),
+  // Phase 2A, section 3.
+  customerReference: z.string().max(100).optional(),
   lineItems: z.array(lineItemSchema).min(1, "Add at least one line item"),
 });
 export type QuoteFormInput = z.infer<typeof quoteFormSchema>;
 
 export const approveQuoteSchema = z.object({
   name: z.string().min(1, "Please type your name to approve this quote"),
+  // Phase 2A, section 3 -- required only when the quote's customer has
+  // poRequired set; enforced in the approve action, not here, since that
+  // depends on data this schema alone doesn't have.
+  customerReference: z.string().max(100).optional(),
 });
 
 export const rejectQuoteSchema = z.object({

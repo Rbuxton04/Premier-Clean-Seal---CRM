@@ -5,6 +5,7 @@ import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { getJob } from "@/services/job.service";
 import { listProductOptions } from "@/services/property.service";
 import { CompletionWizard } from "./completion-wizard";
+import { PoPrompt } from "./po-prompt";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,8 @@ export default async function JobCompletePage({ params }: { params: { id: string
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
         <p className="mt-2 text-sm text-muted-foreground">{job.customer.name}{job.property ? ` — ${job.property.addressLine1}, ${job.property.postcode}` : ""}</p>
       </div>
+
+      {job.customer.poRequired && !job.poNumber && <PoPrompt jobId={job.id} />}
 
       <CompletionWizard
         jobId={job.id}

@@ -14,7 +14,20 @@ function SubmitButton({ label, variant }: { label: string; variant?: "default" |
   return <Button type="submit" variant={variant} disabled={pending}>{pending ? "Submitting…" : label}</Button>;
 }
 
-export function ApprovalPanel({ token, status, depositAmount }: { token: string; status: string; depositAmount: number | null }) {
+export function ApprovalPanel({
+  token,
+  status,
+  depositAmount,
+  poRequired,
+  customerReference,
+}: {
+  token: string;
+  status: string;
+  depositAmount: number | null;
+  /** Phase 2A, section 3 -- the customer's own poRequired flag; makes the PO field mandatory before approval. */
+  poRequired: boolean;
+  customerReference: string | null;
+}) {
   const approveAction = approveQuoteAction.bind(null, token);
   const rejectAction = rejectQuoteAction.bind(null, token);
   const [approveState, approveFormAction] = useFormState<ApprovalFormState, FormData>(approveAction, null);
@@ -57,6 +70,8 @@ export function ApprovalPanel({ token, status, depositAmount }: { token: string;
       <form action={approveFormAction} className="space-y-2">
         <Label htmlFor="name">Type your full name to approve</Label>
         <Input id="name" name="name" placeholder="Your full name" />
+        <Label htmlFor="customerReference">Your PO / order number{poRequired ? " *" : " (optional)"}</Label>
+        <Input id="customerReference" name="customerReference" defaultValue={customerReference ?? ""} placeholder="e.g. PO-12345" required={poRequired} />
         <p className="text-xs text-muted-foreground">
           By typing your name and approving, you accept this quote and its terms. This is a reasonable electronic
           acceptance for a trade quote, not a formal qualified e-signature.

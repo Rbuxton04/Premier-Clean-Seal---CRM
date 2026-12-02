@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 type Defaults = {
   name?: string; company?: string; phone?: string; email?: string;
   notes?: string; marketingEmail?: boolean; marketingSms?: boolean; sector?: "DOMESTIC" | "COMMERCIAL";
+  poRequired?: boolean;
 };
 
 function Submit({ label }: { label: string }) {
@@ -72,6 +73,13 @@ export function CustomerForm({ mode, id, defaults = {} }: { mode: "create" | "ed
           <input type="checkbox" name="marketingSms" defaultChecked={defaults.marketingSms} className="h-4 w-4 rounded border-input accent-[#3C2263]" />
           Consent to marketing SMS
         </label>
+      </div>
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="poRequired" defaultChecked={defaults.poRequired} className="h-4 w-4 rounded border-input accent-[#3C2263]" />
+          Requires a PO/order number before invoicing
+        </label>
+        <p className="text-xs text-muted-foreground">Mainly relevant for commercial customers -- warns on the job page and before sending an invoice if no PO has been recorded.</p>
       </div>
       <div className="flex items-center gap-3">
         <Submit label={mode === "create" ? "Create customer" : "Save changes"} />

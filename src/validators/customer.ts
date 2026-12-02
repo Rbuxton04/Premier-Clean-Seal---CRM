@@ -20,6 +20,8 @@ export const customerSchema = z.object({
   notes: z.string().optional(),
   marketingEmail: z.boolean().default(false),
   marketingSms: z.boolean().default(false),
+  // Phase 2A, section 3.
+  poRequired: z.boolean().default(false),
 });
 
 // Sector is only on the CREATE path here -- editing it afterwards goes

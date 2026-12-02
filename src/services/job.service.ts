@@ -45,7 +45,9 @@ export type JobDetail = {
   technicianId: string | null;
   propertyId: string | null;
   quoteId: string | null;
-  customer: { id: string; name: string; email: string | null; phone: string | null };
+  /** Phase 2A, section 3 -- defaults from the quote's customerReference at conversion; editable afterwards. */
+  poNumber: string | null;
+  customer: { id: string; name: string; email: string | null; phone: string | null; poRequired: boolean };
   property: { id: string; addressLine1: string; postcode: string } | null;
   technician: { id: string; name: string } | null;
   quote: { id: string; quoteNumber: string } | null;
@@ -115,7 +117,7 @@ export async function getJob(id: string): Promise<JobDetail | null> {
   const row = await db.job.findFirst({
     where: { id, organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null } },
     include: {
-      customer: { select: { id: true, name: true, email: true, phone: true } },
+      customer: { select: { id: true, name: true, email: true, phone: true, poRequired: true } },
       property: { select: { id: true, addressLine1: true, postcode: true } },
       technician: { select: { id: true, name: true } },
       quote: { select: { id: true, quoteNumber: true } },
@@ -207,6 +209,7 @@ export async function createJob(data: JobFormInput): Promise<{ id: string }> {
       balanceDue: +(price - depositPaid).toFixed(2),
       paymentStatus: depositPaid > 0 ? "DEPOSIT_PAID" : "UNPAID",
       notes: data.notes || null,
+      poNumber: data.poNumber || null,
     },
   });
 
@@ -237,6 +240,7 @@ export async function updateJob(id: string, data: JobUpdateInput): Promise<void>
       internalNotes: data.internalNotes,
       isExternal: data.isExternal,
       sector: data.sector,
+      poNumber: data.poNumber,
     },
   });
 
@@ -347,6 +351,7 @@ export async function convertQuoteToJob(quoteId: string): Promise<ConvertToJobRe
       depositPaid: 0,
       balanceDue: price,
       paymentStatus: "UNPAID",
+      poNumber: quote.customerReference,
     },
   });
 

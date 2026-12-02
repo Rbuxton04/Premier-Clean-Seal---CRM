@@ -42,6 +42,7 @@ export default async function JobDetailPage({ params }: { params: { id: string }
             <Badge variant={jobStatusBadgeVariant[job.status as keyof typeof jobStatusBadgeVariant] ?? "outline"}>
               {jobStatusLabels[job.status as keyof typeof jobStatusLabels] ?? job.status}
             </Badge>
+            {job.customer.poRequired && !job.poNumber && <Badge variant="warning">PO required — not received yet</Badge>}
           </div>
           {hasRole(user, "ADMIN") && <DeleteJobButton jobId={job.id} jobNumber={job.jobNumber} redirectTo="/jobs" />}
         </div>
@@ -65,6 +66,7 @@ export default async function JobDetailPage({ params }: { params: { id: string }
                 internalNotes={job.internalNotes}
                 isExternal={job.isExternal}
                 sector={job.sector}
+                poNumber={job.poNumber}
                 technicians={technicians}
                 showFinancials={showFinancials}
               />

@@ -32,6 +32,7 @@ export function JobFieldsForm({
   internalNotes,
   isExternal,
   sector,
+  poNumber,
   technicians,
   showFinancials = true,
 }: {
@@ -46,6 +47,7 @@ export function JobFieldsForm({
   internalNotes: string | null;
   isExternal: boolean | null;
   sector: Sector;
+  poNumber: string | null;
   technicians: Array<{ id: string; name: string }>;
   showFinancials?: boolean;
 }) {
@@ -96,6 +98,10 @@ export function JobFieldsForm({
             </Select>
           </div>
         )}
+        <div className="space-y-1.5">
+          <Label htmlFor="poNumber">PO / order number</Label>
+          <Input id="poNumber" name="poNumber" defaultValue={poNumber ?? ""} placeholder="Defaults from the quote" />
+        </div>
       </div>
 
       <label className="flex items-center gap-2 text-sm">

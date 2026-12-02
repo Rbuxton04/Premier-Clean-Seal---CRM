@@ -29,6 +29,7 @@ export async function createCustomerAction(_prev: FormState, formData: FormData)
     notes: formData.get("notes") || undefined,
     marketingEmail: formData.get("marketingEmail") === "on",
     marketingSms: formData.get("marketingSms") === "on",
+    poRequired: formData.get("poRequired") === "on",
     sector: formData.get("sector") || "DOMESTIC",
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
@@ -49,6 +50,7 @@ export async function updateCustomerAction(id: string, _prev: FormState, formDat
     notes: formData.get("notes") || undefined,
     marketingEmail: formData.get("marketingEmail") === "on",
     marketingSms: formData.get("marketingSms") === "on",
+    poRequired: formData.get("poRequired") === "on",
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 

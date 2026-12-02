@@ -138,6 +138,8 @@ export type FinanceInvoiceRow = {
   amount: unknown;
   status: string;
   sector: Sector;
+  /** Phase 2A, section 3. */
+  poNumber: string | null;
   paidAt: Date | null;
   deletedAt: Date | null;
   customer: { id: string; name: string };
@@ -178,6 +180,8 @@ export type OutstandingInvoiceRow = {
   status: string;
   sector: Sector;
   overdue: boolean;
+  /** Phase 2A, section 3. */
+  poNumber: string | null;
   customer: { id: string; name: string };
   job: { id: string; jobNumber: string } | null;
 };
@@ -229,6 +233,7 @@ export async function getOutstanding(sector?: Sector): Promise<OutstandingSummar
     status: i.status,
     sector: i.sector,
     overdue: i.status === "OVERDUE" || i.dueDate < now,
+    poNumber: i.poNumber,
     customer: i.customer,
     job: i.job,
   }));
@@ -336,12 +341,13 @@ function toCsv(headers: string[], rows: Array<Array<string | number>>): string {
 }
 
 export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
-  const headers = ["Date", "Invoice No.", "Customer", "Job", "Net", "VAT", "Gross", "Status", "Sector", "Paid date", "Voided"];
+  const headers = ["Date", "Invoice No.", "Customer", "Job", "PO number", "Net", "VAT", "Gross", "Status", "Sector", "Paid date", "Voided"];
   const body = rows.map((r) => [
     r.createdAt.toLocaleDateString("en-GB"),
     r.invoiceNumber,
     r.customer.name,
     r.job?.jobNumber ?? "",
+    r.poNumber ?? "",
     Number(r.subtotal).toFixed(2),
     Number(r.vatAmount).toFixed(2),
     Number(r.amount).toFixed(2),
@@ -354,18 +360,19 @@ export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
 }
 
 export function buildOutstandingCsv(summary: OutstandingSummary): string {
-  const headers = ["Type", "Reference", "Customer", "Due date", "Amount", "Status", "Sector"];
+  const headers = ["Type", "Reference", "Customer", "PO number", "Due date", "Amount", "Status", "Sector"];
   const rows: Array<Array<string | number>> = [
     ...summary.invoices.map((i) => [
       "Invoice",
       i.invoiceNumber,
       i.customer.name,
+      i.poNumber ?? "",
       i.dueDate.toLocaleDateString("en-GB"),
       Number(i.amount).toFixed(2),
       i.overdue ? "Overdue" : i.status,
       i.sector,
     ]),
-    ...summary.jobsWithBalance.map((j) => ["Job balance", j.jobNumber, j.customer.name, "", Number(j.balanceDue).toFixed(2), j.paymentStatus, j.sector]),
+    ...summary.jobsWithBalance.map((j) => ["Job balance", j.jobNumber, j.customer.name, "", "", Number(j.balanceDue).toFixed(2), j.paymentStatus, j.sector]),
   ];
   return toCsv(headers, rows);
 }

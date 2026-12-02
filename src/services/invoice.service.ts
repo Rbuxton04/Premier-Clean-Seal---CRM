@@ -18,6 +18,8 @@ export type InvoiceListItem = {
   amount: unknown;
   status: string;
   sector: Sector;
+  /** Phase 2A, section 3. */
+  poNumber: string | null;
   dueDate: Date;
   createdAt: Date;
   customer: { id: string; name: string };
@@ -61,6 +63,8 @@ export type InvoiceDetail = {
   amount: unknown;
   status: string;
   sector: Sector;
+  /** Phase 2A, section 3 -- defaults from the job's own PO number; editable. */
+  poNumber: string | null;
   dueDate: Date;
   paidAt: Date | null;
   sentAt: Date | null;
@@ -68,7 +72,7 @@ export type InvoiceDetail = {
   editUnlocked: boolean;
   pdfUrl: string | null;
   createdAt: Date;
-  customer: { id: string; name: string; company: string | null; email: string | null };
+  customer: { id: string; name: string; company: string | null; email: string | null; poRequired: boolean };
   job: {
     id: string;
     jobNumber: string;
@@ -86,7 +90,7 @@ const listInclude = {
 };
 
 const detailInclude = {
-  customer: { select: { id: true, name: true, company: true, email: true } },
+  customer: { select: { id: true, name: true, company: true, email: true, poRequired: true } },
   job: {
     select: {
       id: true,
@@ -149,6 +153,8 @@ export async function listInvoices(filters: InvoiceListFilters = {}): Promise<In
       OR: [
         { invoiceNumber: { contains: trimmedQ, mode: "insensitive" } },
         { customer: { name: { contains: trimmedQ, mode: "insensitive" } } },
+        // Phase 2A, section 3 -- PO/order number is searchable too.
+        { poNumber: { contains: trimmedQ, mode: "insensitive" } },
         ...(numericQ != null ? [{ amount: { equals: numericQ } }] : []),
       ],
     });
@@ -228,6 +234,13 @@ export async function changeInvoiceSector(id: string, sector: Sector): Promise<{
   return { previousSector: current.sector };
 }
 
+/** Phase 2A, section 3 -- editable independently of the job it defaulted from. */
+export async function updateInvoicePoNumber(id: string, poNumber: string | null): Promise<{ previousPoNumber: string | null }> {
+  const current = await db.invoice.findUniqueOrThrow({ where: { id }, select: { poNumber: true } });
+  await db.invoice.update({ where: { id }, data: { poNumber } });
+  return { previousPoNumber: current.poNumber };
+}
+
 export async function restoreInvoice(id: string): Promise<void> {
   const invoice = await db.invoice.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
   await db.timelineEvent.create({
@@ -251,6 +264,7 @@ export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffe
     customerName: invoice.customer.name,
     customerCompany: invoice.customer.company,
     propertyAddress: invoice.job?.property ? `${invoice.job.property.addressLine1}, ${invoice.job.property.postcode}` : null,
+    poNumber: invoice.poNumber,
     lines: invoice.lineItems.map((l) => ({ description: l.description, quantity: Number(l.quantity), unit: l.unit, unitPrice: Number(l.unitPrice), total: Number(l.total) })),
     subtotal: Number(invoice.subtotal),
     vatApplied: invoice.vatApplied,
@@ -449,6 +463,7 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
       invoiceNumber: invoice.invoiceNumber,
       amountDueFormatted: formatGBP(Number(invoice.amount)),
       dueDateFormatted: invoice.dueDate.toLocaleDateString("en-GB"),
+      poNumber: invoice.poNumber,
       viewUrl,
       paymentDetailsHtml: "",
       pdfBuffer: buffer,

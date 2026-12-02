@@ -6,12 +6,24 @@ import { Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { sendInvoiceAction, type SendInvoiceState } from "./actions";
 
-export function SendInvoiceButton({ invoiceId, hasBeenSent }: { invoiceId: string; hasBeenSent: boolean }) {
+export function SendInvoiceButton({
+  invoiceId,
+  hasBeenSent,
+  poRequiredButMissing,
+}: {
+  invoiceId: string;
+  hasBeenSent: boolean;
+  /** Phase 2A, section 3 -- the customer has poRequired set, but this invoice has no PO recorded yet. */
+  poRequiredButMissing: boolean;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<SendInvoiceState>(null);
 
   function handleClick() {
+    if (poRequiredButMissing && !window.confirm("This customer requires a PO/order number, and none has been recorded on this invoice yet. Send anyway?")) {
+      return;
+    }
     setResult(null);
     startTransition(async () => {
       const r = await sendInvoiceAction(invoiceId);

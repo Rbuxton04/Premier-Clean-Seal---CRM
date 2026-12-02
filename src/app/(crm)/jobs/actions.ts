@@ -27,6 +27,7 @@ export async function createJobAction(_prev: JobFormState, formData: FormData): 
     depositPaid: formData.get("depositPaid") || undefined,
     notes: formData.get("notes") || undefined,
     sector: formData.get("sector") || undefined,
+    poNumber: formData.get("poNumber") || undefined,
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
@@ -51,6 +52,7 @@ export async function updateJobAction(id: string, _prev: JobFormState, formData:
     // to a definite true/false rather than leaving the field untouched.
     isExternal: formData.get("isExternal") === "on",
     sector: formData.get("sector") || undefined,
+    poNumber: formData.get("poNumber") || undefined,
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 

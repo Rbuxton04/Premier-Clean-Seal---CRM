@@ -13,6 +13,8 @@ export type InvoicePdfData = {
   customerName: string;
   customerCompany: string | null;
   propertyAddress: string | null;
+  /** Phase 2A, section 3 -- the customer's own PO/order number. */
+  poNumber: string | null;
   lines: InvoicePdfLine[];
   subtotal: number;
   vatApplied: boolean;
@@ -91,6 +93,7 @@ function InvoiceDocument({ data, logoSrc }: { data: InvoicePdfData; logoSrc: str
             <Text style={styles.metaLine}>Issued {data.createdAt.toLocaleDateString("en-GB")}</Text>
             <Text style={styles.metaLine}>Due {data.dueDate.toLocaleDateString("en-GB")}</Text>
             {data.jobNumber && <Text style={styles.metaLine}>Job {data.jobNumber}</Text>}
+            {data.poNumber && <Text style={styles.metaLine}>Your reference: {data.poNumber}</Text>}
           </View>
         </View>
 

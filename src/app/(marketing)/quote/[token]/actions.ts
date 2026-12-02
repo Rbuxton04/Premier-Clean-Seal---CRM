@@ -12,12 +12,12 @@ export async function approveQuoteAction(token: string, _prev: ApprovalFormState
   const { allowed } = checkRateLimit(`quote-approve:${token}`);
   if (!allowed) return { ok: false, message: "Too many attempts — please try again shortly." };
 
-  const parsed = approveQuoteSchema.safeParse({ name: formData.get("name") });
+  const parsed = approveQuoteSchema.safeParse({ name: formData.get("name"), customerReference: formData.get("customerReference") || undefined });
   if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Please type your name." };
 
   const ip = headers().get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
   const quote = await QuoteService.getQuoteByToken(token);
-  const result = await QuoteService.approveQuote(token, parsed.data.name, ip);
+  const result = await QuoteService.approveQuote(token, parsed.data.name, ip, parsed.data.customerReference);
   revalidatePath(`/quote/${token}`);
   // Also revalidate the staff-facing CRM views so "Convert to job" becomes
   // available there as soon as staff next look, not just on this page.

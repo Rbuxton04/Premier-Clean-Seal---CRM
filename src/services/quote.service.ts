@@ -60,6 +60,8 @@ export type QuoteDetail = {
   depositAmount: unknown;
   terms: string | null;
   warrantyMonths: number | null;
+  // Phase 2A, section 3 -- the customer's own PO/order number.
+  customerReference: string | null;
   pdfUrl: string | null;
   approvalToken: string | null;
   approvedAt: Date | null;
@@ -67,14 +69,14 @@ export type QuoteDetail = {
   expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  customer: { id: string; name: string; company: string | null; email: string | null; phone: string | null };
+  customer: { id: string; name: string; company: string | null; email: string | null; phone: string | null; poRequired: boolean };
   enquiry: { id: string; addressText: string; postcode: string } | null;
   lineItems: QuoteLineItemDetail[];
   job: { id: string } | null;
 };
 
 const detailInclude = {
-  customer: { select: { id: true, name: true, company: true, email: true, phone: true } },
+  customer: { select: { id: true, name: true, company: true, email: true, phone: true, poRequired: true } },
   enquiry: { select: { id: true, addressText: true, postcode: true } },
   lineItems: { orderBy: { sortOrder: "asc" as const } },
   job: { select: { id: true } },
@@ -159,6 +161,7 @@ export async function createQuote(data: QuoteFormInput): Promise<{ id: string }>
       depositAmount: data.depositAmount ?? null,
       terms: data.terms || null,
       warrantyMonths: data.warrantyMonths ?? org.defaultWarrantyMonths,
+      customerReference: data.customerReference || null,
       lineItems: { create: lineItems },
     },
     select: { id: true },
@@ -192,6 +195,7 @@ export async function updateQuote(id: string, data: QuoteFormInput): Promise<voi
         depositAmount: data.depositAmount ?? null,
         terms: data.terms || null,
         warrantyMonths: data.warrantyMonths ?? org.defaultWarrantyMonths,
+        customerReference: data.customerReference || null,
         lineItems: { create: lineItems },
       },
     }),
@@ -223,6 +227,7 @@ async function buildPdfData(quote: QuoteDetail): Promise<QuotePdfData> {
     depositAmount: quote.depositAmount != null ? Number(quote.depositAmount) : null,
     terms: quote.terms,
     warrantyMonths: quote.warrantyMonths,
+    customerReference: quote.customerReference,
     approvalUrl: quote.approvalToken ? `${appUrl()}/quote/${quote.approvalToken}` : undefined,
   };
 }
@@ -325,15 +330,24 @@ export async function recordQuoteViewedById(quoteId: string): Promise<void> {
 
 export type ApprovalResult = { ok: true } | { ok: false; message: string };
 
-export async function approveQuote(token: string, name: string, ip: string | null): Promise<ApprovalResult> {
-  const quote = await db.quote.findFirst({ where: { approvalToken: token, deletedAt: null } });
+export async function approveQuote(token: string, name: string, ip: string | null, customerReference?: string): Promise<ApprovalResult> {
+  const quote = await db.quote.findFirst({ where: { approvalToken: token, deletedAt: null }, include: { customer: { select: { poRequired: true } } } });
   if (!quote) return { ok: false, message: "Quote not found." };
   if (displayStatus(quote) === "EXPIRED") return { ok: false, message: "This quote has expired." };
   if (quote.status === "APPROVED" || quote.status === "REJECTED") return { ok: false, message: "This quote has already been actioned." };
+  if (quote.customer.poRequired && !quote.customerReference && !customerReference) {
+    return { ok: false, message: "A PO/order number is required before this quote can be approved." };
+  }
 
   await db.quote.update({
     where: { id: quote.id },
-    data: { status: "APPROVED", approvedAt: new Date(), approvedName: name, approvedIp: ip },
+    data: {
+      status: "APPROVED",
+      approvedAt: new Date(),
+      approvedName: name,
+      approvedIp: ip,
+      ...(customerReference ? { customerReference } : {}),
+    },
   });
   await db.timelineEvent.create({
     data: { customerId: quote.customerId, type: "QUOTE_APPROVED", title: `Quote ${quote.quoteNumber} approved by ${name}` },

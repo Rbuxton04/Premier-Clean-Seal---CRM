@@ -152,6 +152,7 @@ export function QuoteBuilder({
     warrantyMonths: number;
     depositAmount?: number;
     sector: Sector;
+    customerReference?: string;
     lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number; kind?: LineItemKind; cisCategory?: CisCategory }>;
   };
 }) {
@@ -170,6 +171,7 @@ export function QuoteBuilder({
   const [warrantyMonths, setWarrantyMonths] = useState(initial.warrantyMonths);
   const [depositAmount, setDepositAmount] = useState(initial.depositAmount ?? 0);
   const [depositTouched, setDepositTouched] = useState(false);
+  const [customerReference, setCustomerReference] = useState(initial.customerReference ?? "");
   const [rows, setRows] = useState<Row[]>(() =>
     initial.lineItems.length > 0 ? initial.lineItems.map((i) => newRow(i)) : [newRow()]
   );
@@ -405,6 +407,11 @@ export function QuoteBuilder({
             <Label htmlFor="warrantyMonths">Warranty (months)</Label>
             <Input id="warrantyMonths" name="warrantyMonths" type="number" min="0" value={warrantyMonths} onChange={(e) => setWarrantyMonths(Number(e.target.value))} />
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="customerReference">Customer PO / order number</Label>
+          <Input id="customerReference" name="customerReference" value={customerReference} onChange={(e) => setCustomerReference(e.target.value)} placeholder="Set by the customer on approval, or enter it here" />
         </div>
 
         <div className="space-y-1.5">

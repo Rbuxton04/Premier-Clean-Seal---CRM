@@ -46,7 +46,13 @@ export default async function QuoteApprovalPage({ params }: { params: { token: s
       </a>
 
       <div className="mt-6">
-        <ApprovalPanel token={params.token} status={ds} depositAmount={quote.depositAmount != null ? Number(quote.depositAmount) : null} />
+        <ApprovalPanel
+          token={params.token}
+          status={ds}
+          depositAmount={quote.depositAmount != null ? Number(quote.depositAmount) : null}
+          poRequired={quote.customer.poRequired}
+          customerReference={quote.customerReference}
+        />
       </div>
     </div>
   );

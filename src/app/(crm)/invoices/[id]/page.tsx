@@ -20,6 +20,7 @@ import { PaymentsTable } from "./payments-table";
 import { SendInvoiceButton } from "./send-invoice-button";
 import { MarkPaidForm } from "./mark-paid-form";
 import { LineItemsEditor } from "./line-items-editor";
+import { PoNumberField } from "./po-number-field";
 
 export const dynamic = "force-dynamic";
 
@@ -98,6 +99,13 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           Issued {new Date(invoice.createdAt).toLocaleDateString("en-GB")} — Due {new Date(invoice.dueDate).toLocaleDateString("en-GB")}
           {invoice.sentAt && ` — Sent ${new Date(invoice.sentAt).toLocaleDateString("en-GB")}`}
         </p>
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">PO / order number:</span>
+          <PoNumberField invoiceId={invoice.id} poNumber={invoice.poNumber} />
+        </div>
+        {invoice.customer.poRequired && !invoice.poNumber && (
+          <Badge variant="warning" className="mt-2">PO required — not received yet</Badge>
+        )}
       </div>
 
       <Card>
@@ -130,7 +138,11 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                 <FileDown className="h-3.5 w-3.5" /> Download PDF
               </a>
             </Button>
-            <SendInvoiceButton invoiceId={invoice.id} hasBeenSent={Boolean(invoice.sentAt)} />
+            <SendInvoiceButton
+              invoiceId={invoice.id}
+              hasBeenSent={Boolean(invoice.sentAt)}
+              poRequiredButMissing={invoice.customer.poRequired && !invoice.poNumber}
+            />
             <MarkPaidForm invoiceId={invoice.id} balance={derived.balance} />
           </CardContent>
         </Card>
