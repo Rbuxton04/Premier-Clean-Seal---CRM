@@ -1,13 +1,14 @@
 import { randomBytes } from "crypto";
 import type { Prisma, PaymentStatus, PaymentMethod, Sector, LineItemKind, CisCategory } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ORG_ID } from "@/lib/settings";
+import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { appUrl } from "@/lib/url";
 import { isResendConfigured, sendInvoiceEmail } from "@/lib/email/resend";
 import { renderInvoicePdfBuffer, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { formatGBP } from "@/lib/utils";
 import { deriveInvoiceStatus, type PaymentForStatus } from "@/lib/invoice-payment-math";
 import { computeTotalsFromLines } from "@/lib/invoice-line-math";
+import { splitLinesByCisCategory } from "@/lib/cis-math";
 
 // Explicit hand-written return types — see the Prisma typing note in
 // customer.service.ts. Invoice has no organisationId column of its own, so
@@ -65,6 +66,15 @@ export type InvoiceDetail = {
   sector: Sector;
   /** Phase 2A, section 3 -- defaults from the job's own PO number; editable. */
   poNumber: string | null;
+  /** Phase 2A, section 4 -- the CIS snapshot, all null when cisApplies is false. */
+  cisApplies: boolean;
+  cisRatePercent: unknown;
+  cisLabourTotal: unknown;
+  cisMaterialsTotal: unknown;
+  cisDeductionExpected: unknown;
+  amountDueAfterCis: unknown;
+  /** Phase 2A, section 4.8 -- VAT domestic reverse charge seam. */
+  reverseCharge: boolean;
   dueDate: Date;
   paidAt: Date | null;
   sentAt: Date | null;
@@ -241,6 +251,31 @@ export async function updateInvoicePoNumber(id: string, poNumber: string | null)
   return { previousPoNumber: current.poNumber };
 }
 
+/**
+ * Phase 2A, section 4.8 -- the owner (or an accountant) decides this per
+ * invoice; this app never infers it. Turning it on recomputes VAT to zero
+ * (reverse charge means the CUSTOMER accounts for VAT on their own
+ * return, so this supplier charges none on the invoice); turning it off
+ * restores the org's current VAT rate. Either way, the lines/subtotal
+ * themselves are untouched -- only the VAT side of the totals changes.
+ */
+export async function updateInvoiceReverseCharge(id: string, reverseCharge: boolean): Promise<void> {
+  const [invoice, lines, org] = await Promise.all([
+    db.invoice.findUniqueOrThrow({ where: { id }, select: { vatApplied: true } }),
+    db.invoiceLineItem.findMany({ where: { invoiceId: id }, select: { total: true } }),
+    getOrgSettings(),
+  ]);
+  const totals = computeTotalsFromLines(
+    lines.map((l) => ({ total: Number(l.total) })),
+    reverseCharge ? { vatRegistered: false, vatRatePercent: 0 } : { vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent) }
+  );
+  await db.invoice.update({
+    where: { id },
+    data: { reverseCharge, subtotal: totals.subtotal, vatApplied: totals.vatApplied, vatRatePercent: totals.vatRatePercent, vatAmount: totals.vatAmount, amount: totals.total },
+  });
+  await recomputeInvoiceStatus(id);
+}
+
 export async function restoreInvoice(id: string): Promise<void> {
   const invoice = await db.invoice.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
   await db.timelineEvent.create({
@@ -256,6 +291,7 @@ export async function restoreInvoice(id: string): Promise<void> {
  * downloaded, with no separate "regenerate" step needed.
  */
 export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffer> {
+  const org = await getOrgSettings();
   const data: InvoicePdfData = {
     invoiceNumber: invoice.invoiceNumber,
     jobNumber: invoice.job?.jobNumber ?? null,
@@ -271,6 +307,18 @@ export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffe
     vatRatePercent: Number(invoice.vatRatePercent),
     vatAmount: Number(invoice.vatAmount),
     amount: Number(invoice.amount),
+    cis: invoice.cisApplies
+      ? {
+          legalName: org.legalName,
+          utr: org.utr,
+          cisRatePercent: Number(invoice.cisRatePercent ?? 0),
+          cisLabourTotal: Number(invoice.cisLabourTotal ?? 0),
+          cisMaterialsTotal: Number(invoice.cisMaterialsTotal ?? 0),
+          cisDeductionExpected: Number(invoice.cisDeductionExpected ?? 0),
+          amountDueAfterCis: Number(invoice.amountDueAfterCis ?? 0),
+        }
+      : undefined,
+    reverseChargeWording: invoice.reverseCharge ? org.reverseChargeWording : null,
   };
   return renderInvoicePdfBuffer(data);
 }
@@ -455,6 +503,22 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
   }
 
   const refreshed = (await getInvoice(id))!;
+  let cisHtml = "";
+  if (refreshed.cisApplies) {
+    const org = await getOrgSettings();
+    const rate = Number(refreshed.cisRatePercent ?? 0);
+    cisHtml = `
+      <div style="margin:16px 0; padding:12px; background:#F5F3FA; border-radius:6px; font-size:13px;">
+        <p style="margin:0 0 6px; font-weight:600;">CIS deduction</p>
+        ${org.legalName ? `<p style="margin:0;">${org.legalName}</p>` : ""}
+        ${org.utr ? `<p style="margin:0;">UTR: ${org.utr}</p>` : ""}
+        <p style="margin:6px 0 0;">Labour: ${formatGBP(Number(refreshed.cisLabourTotal ?? 0))} &nbsp; Materials: ${formatGBP(Number(refreshed.cisMaterialsTotal ?? 0))}</p>
+        <p style="margin:4px 0 0;">${rate === 0 ? "Gross payment status — no CIS deduction" : `CIS deduction at ${rate}% on labour: ${formatGBP(Number(refreshed.cisDeductionExpected ?? 0))}`}</p>
+        <p style="margin:4px 0 0; font-weight:600;">Amount payable after CIS: ${formatGBP(Number(refreshed.amountDueAfterCis ?? 0))}</p>
+      </div>
+    `;
+  }
+
   try {
     const buffer = await getInvoicePdfBuffer(refreshed);
     await sendInvoiceEmail({
@@ -466,6 +530,7 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
       poNumber: invoice.poNumber,
       viewUrl,
       paymentDetailsHtml: "",
+      cisHtml,
       pdfBuffer: buffer,
     });
   } catch {
@@ -501,17 +566,29 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
 
 async function recomputeInvoiceTotalsFromLines(invoiceId: string): Promise<void> {
   const [invoice, lines] = await Promise.all([
-    db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { vatApplied: true, vatRatePercent: true } }),
-    db.invoiceLineItem.findMany({ where: { invoiceId }, select: { total: true } }),
+    db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { vatApplied: true, vatRatePercent: true, cisApplies: true, cisRatePercent: true } }),
+    db.invoiceLineItem.findMany({ where: { invoiceId }, select: { total: true, cisCategory: true } }),
   ]);
   // vatApplied/vatRatePercent stay exactly as snapshotted when the invoice
   // was issued -- editing lines changes the base, never the rate that was
-  // in force at issue.
+  // in force at issue. Same for cisRatePercent below -- only the
+  // labour/materials split and the resulting deduction move with the lines.
   const totals = computeTotalsFromLines(
     lines.map((l) => ({ total: Number(l.total) })),
     { vatRegistered: invoice.vatApplied, vatRatePercent: Number(invoice.vatRatePercent) }
   );
-  await db.invoice.update({ where: { id: invoiceId }, data: { subtotal: totals.subtotal, vatAmount: totals.vatAmount, amount: totals.total } });
+
+  const data: Prisma.InvoiceUpdateInput = { subtotal: totals.subtotal, vatAmount: totals.vatAmount, amount: totals.total };
+  if (invoice.cisApplies) {
+    const { cisLabourTotal, cisMaterialsTotal } = splitLinesByCisCategory(lines.map((l) => ({ total: Number(l.total), cisCategory: l.cisCategory })));
+    const rate = Number(invoice.cisRatePercent ?? 0);
+    const cisDeductionExpected = +(cisLabourTotal * (rate / 100)).toFixed(2);
+    data.cisLabourTotal = cisLabourTotal;
+    data.cisMaterialsTotal = cisMaterialsTotal;
+    data.cisDeductionExpected = cisDeductionExpected;
+    data.amountDueAfterCis = +(totals.total - cisDeductionExpected).toFixed(2);
+  }
+  await db.invoice.update({ where: { id: invoiceId }, data });
   // The total the status is measured against just changed -- re-derive it
   // (e.g. a payment that exactly cleared the old total may no longer).
   await recomputeInvoiceStatus(invoiceId);
@@ -575,6 +652,25 @@ export async function removeLineItem(invoiceId: string, lineId: string): Promise
 export async function reorderLineItems(invoiceId: string, orderedLineIds: string[]): Promise<void> {
   await assertLineEditable(invoiceId);
   await db.$transaction(orderedLineIds.map((id, index) => db.invoiceLineItem.update({ where: { id, invoiceId }, data: { sortOrder: index } })));
+}
+
+/** Phase 2A, section 4 -- "Suggest materials from job": puts the job's recorded MaterialUsage cost in as one MATERIALS line, editable afterwards. The contractor may ask for receipts -- that's in the line's own description, not enforced here. */
+export async function suggestMaterialsLineFromJob(invoiceId: string): Promise<{ added: boolean; amount: number }> {
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { jobId: true } });
+  if (!invoice.jobId) return { added: false, amount: 0 };
+
+  const materials = await db.materialUsage.findMany({ where: { jobId: invoice.jobId }, select: { cost: true } });
+  const amount = +materials.reduce((sum, m) => sum + Number(m.cost ?? 0), 0).toFixed(2);
+  if (amount <= 0) return { added: false, amount: 0 };
+
+  await addLineItem(invoiceId, {
+    description: "Materials (suggested from job -- the contractor may ask for receipts)",
+    quantity: 1,
+    unit: "each",
+    unitPrice: amount,
+    cisCategory: "MATERIALS",
+  });
+  return { added: true, amount };
 }
 
 export type UnlockResult = { invoiceNumber: string };

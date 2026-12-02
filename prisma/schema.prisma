@@ -35,6 +35,24 @@ model Organisation {
   dayRatePerOperativeGbp Decimal? @db.Decimal(12, 2)
   minMetresPerOperative  Int      @default(125)
 
+  // Business & CIS details, section 4 -- shown on invoices "as a limited
+  // company should" and used to compute CIS deductions. All nullable and
+  // NOT seeded (including legalName, despite having an obvious real-world
+  // value) -- the owner enters every one of these himself; see
+  // docs/DATABASE_CHANGES.md's "no business values invented" constraint.
+  legalName          String?
+  companyNumber      String?
+  registeredOffice   String?
+  // 10 digits, spaces allowed -- validated in src/validators/invoicing-settings.ts, not here.
+  utr                String?
+  cisStatus          CisStatus?
+  // Section 4.8 -- VAT domestic reverse charge seam. Only ever shown/usable
+  // once vatRegistered is true; this app never decides FOR the owner
+  // whether reverse charge applies to a given invoice, only carries the
+  // flag and prints whatever wording he's entered here. See HMRC's VAT
+  // domestic reverse charge guidance: https://www.gov.uk/guidance/vat-domestic-reverse-charge-for-building-and-construction-services
+  reverseChargeWording String?
+
   // Numbering. Format = literal prefix + run of 0s giving pad width.
   // e.g. "#Q-0000" -> #Q-0001, #Q-0002 ...
   quoteNumberFormat   String @default("#Q-0000")
@@ -189,6 +207,10 @@ model Customer {
   // the required-PO warnings on the public quote approval page, the job
   // page, and before sending an invoice.
   poRequired     Boolean @default(false)
+  // Phase 2A, section 4 -- "This customer deducts CIS from payments to
+  // us." Shown and editable for commercial customers only (CIS doesn't
+  // apply to domestic work). Drives Invoice.cisApplies at creation.
+  cisContractor  Boolean @default(false)
 
   properties     Property[]
   enquiries      Enquiry[]
@@ -523,6 +545,17 @@ enum PaymentSource {
   XERO
 }
 
+// CIS (Construction Industry Scheme), section 4 -- Premier Clean & Seal is
+// a SUBCONTRACTOR here; this is the rate the owner's own CIS registration
+// status with HMRC determines, applied to what CONTRACTORS deduct from
+// payments TO this business (never the other way round). 30/20/0% per
+// gov.uk, checked 2 Dec 2026.
+enum CisStatus {
+  NOT_REGISTERED // 30%
+  STANDARD // 20%
+  GROSS // 0% -- gross payment status
+}
+
 model Job {
   id             String    @id @default(cuid())
   organisationId String
@@ -774,6 +807,24 @@ model Invoice {
   vatRatePercent Decimal       @default(0) @db.Decimal(5, 2)
   vatAmount      Decimal       @default(0) @db.Decimal(12, 2)
   amount         Decimal       @db.Decimal(12, 2)
+  // CIS (Construction Industry Scheme) snapshot, section 4 -- set when the
+  // invoice is created (from the customer's cisContractor flag and the
+  // org's cisStatus at that moment) and recomputed while the invoice is
+  // still editable (section 2's lock). cisLabourTotal/cisMaterialsTotal
+  // split the CURRENT lines by cisCategory; VAT is never part of the CIS
+  // base. All null/0 when cisApplies is false -- nothing CIS-related ever
+  // shows for a domestic or non-CIS-contractor invoice.
+  cisApplies            Boolean  @default(false)
+  cisRatePercent        Decimal? @db.Decimal(5, 2)
+  cisLabourTotal        Decimal? @db.Decimal(12, 2)
+  cisMaterialsTotal     Decimal? @db.Decimal(12, 2)
+  cisDeductionExpected  Decimal? @db.Decimal(12, 2)
+  amountDueAfterCis     Decimal? @db.Decimal(12, 2)
+  // Section 4.8 -- VAT domestic reverse charge seam. Only meaningful (and
+  // only ever shown as an option) once the org is VAT registered; this app
+  // never decides whether it applies to a given invoice, only carries the
+  // flag. See the schema comment on Organisation.reverseChargeWording.
+  reverseCharge         Boolean  @default(false)
   // status and paidAt are never hand-set after creation -- both are derived
   // in one place (deriveInvoiceStatus in src/lib/invoice-payment-math.ts)
   // from the sum of non-deleted InvoicePayment rows below, and persisted

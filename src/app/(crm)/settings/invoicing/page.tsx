@@ -37,6 +37,13 @@ export default async function InvoicingSettingsPage() {
           defaults={{
             dayRatePerOperativeGbp: org.dayRatePerOperativeGbp != null ? Number(org.dayRatePerOperativeGbp) : null,
             minMetresPerOperative: org.minMetresPerOperative,
+            legalName: org.legalName,
+            companyNumber: org.companyNumber,
+            registeredOffice: org.registeredOffice,
+            utr: org.utr,
+            cisStatus: org.cisStatus,
+            vatRegistered: org.vatRegistered,
+            reverseChargeWording: org.reverseChargeWording,
           }}
         />
       </div>

@@ -158,6 +158,7 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
                         marketingSms: customer.marketingSms,
                         sector: customer.sector,
                         poRequired: customer.poRequired,
+                        cisContractor: customer.cisContractor,
                       }}
                     />
                   </div>

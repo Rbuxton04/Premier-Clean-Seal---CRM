@@ -9,6 +9,7 @@ import type { CompletionInput } from "@/validators/completion";
 import { decrementStockForUsage } from "@/services/materials.service";
 import { getSectorDefault } from "@/services/sector-defaults.service";
 import { computeTotalsFromLines, lineTotal } from "@/lib/invoice-line-math";
+import { computeCisSnapshot } from "@/lib/cis-math";
 
 function addMonths(d: Date, months: number): Date {
   const result = new Date(d);
@@ -212,6 +213,11 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
   }
 
   const totals = computeTotalsFromLines(lines, { vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent) });
+  // Phase 2A, section 4 -- cisApplies snapshots the customer's cisContractor
+  // flag AT CREATION; it's never silently re-derived later even if the
+  // customer's own flag changes afterwards (that would retroactively alter
+  // an already-issued invoice's CIS treatment).
+  const cis = computeCisSnapshot(job.customer.cisContractor, lines, org.cisStatus, totals.total);
   const invoiceNumber = await nextDocumentNumber(ORG_ID, "invoice");
   const dueDate = new Date(actualEnd);
   dueDate.setDate(dueDate.getDate() + sectorDefault.invoiceDueDays);
@@ -232,6 +238,12 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       vatRatePercent: totals.vatRatePercent,
       vatAmount: totals.vatAmount,
       amount: totals.total,
+      cisApplies: cis.cisApplies,
+      cisRatePercent: cis.cisRatePercent,
+      cisLabourTotal: cis.cisLabourTotal,
+      cisMaterialsTotal: cis.cisMaterialsTotal,
+      cisDeductionExpected: cis.cisDeductionExpected,
+      amountDueAfterCis: cis.amountDueAfterCis,
       status: "UNPAID",
       dueDate,
       lineItems: { create: lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, total: l.total, sortOrder: l.sortOrder, kind: l.kind, cisCategory: l.cisCategory })) },

@@ -21,6 +21,18 @@ export type InvoicePdfData = {
   vatRatePercent: number;
   vatAmount: number;
   amount: number;
+  /** Phase 2A, section 4 -- CIS. Everything below is undefined/null whenever cisApplies is false, so no CIS wording ever shows for a domestic or non-CIS invoice. */
+  cis?: {
+    legalName: string | null;
+    utr: string | null;
+    cisRatePercent: number;
+    cisLabourTotal: number;
+    cisMaterialsTotal: number;
+    cisDeductionExpected: number;
+    amountDueAfterCis: number;
+  };
+  /** Phase 2A, section 4.8 -- VAT domestic reverse charge wording, shown instead of a VAT line when set. */
+  reverseChargeWording?: string | null;
 };
 
 const PLUM = "#3C2263";
@@ -139,6 +151,27 @@ function InvoiceDocument({ data, logoSrc }: { data: InvoicePdfData; logoSrc: str
             <Text style={styles.grandTotalValue}>{gbp(data.amount)}</Text>
           </View>
         </View>
+
+        {data.reverseChargeWording && (
+          <View style={styles.footerSection}>
+            <Text style={styles.small}>{data.reverseChargeWording}</Text>
+          </View>
+        )}
+
+        {data.cis && (
+          <View style={styles.payBox}>
+            <Text style={styles.payTitle}>CIS deduction</Text>
+            {data.cis.legalName && <Text style={styles.small}>{data.cis.legalName}</Text>}
+            {data.cis.utr && <Text style={styles.small}>UTR: {data.cis.utr}</Text>}
+            <Text style={styles.small}>Labour: {gbp(data.cis.cisLabourTotal)}   Materials: {gbp(data.cis.cisMaterialsTotal)}</Text>
+            <Text style={styles.small}>
+              {data.cis.cisRatePercent === 0
+                ? "Gross payment status — no CIS deduction"
+                : `CIS deduction at ${data.cis.cisRatePercent}% on labour: ${gbp(data.cis.cisDeductionExpected)}`}
+            </Text>
+            <Text style={[styles.small, { fontFamily: "Helvetica-Bold" }]}>Amount payable after CIS: {gbp(data.cis.amountDueAfterCis)}</Text>
+          </View>
+        )}
 
         <View style={styles.payBox}>
           <Text style={styles.payTitle}>Payment</Text>

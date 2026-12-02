@@ -5,9 +5,23 @@ import { saveInvoicingSettingsAction, type SaveInvoicingSettingsState } from "./
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-type Props = { defaults: { dayRatePerOperativeGbp: number | null; minMetresPerOperative: number } };
+type Props = {
+  defaults: {
+    dayRatePerOperativeGbp: number | null;
+    minMetresPerOperative: number;
+    legalName: string | null;
+    companyNumber: string | null;
+    registeredOffice: string | null;
+    utr: string | null;
+    cisStatus: "NOT_REGISTERED" | "STANDARD" | "GROSS" | null;
+    vatRegistered: boolean;
+    reverseChargeWording: string | null;
+  };
+};
 
 function SaveButton() {
   const { pending } = useFormStatus();
@@ -46,6 +60,68 @@ export function InvoicingSettingsForm({ defaults }: Props) {
           </div>
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Business &amp; CIS details</CardTitle>
+          <CardDescription>
+            All nullable, never filled in for you -- these print on invoices "as a limited company
+            should" and are used to compute CIS deductions once a commercial customer is marked as a
+            CIS contractor.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="legalName">Legal name</Label>
+            <Input id="legalName" name="legalName" defaultValue={defaults.legalName ?? ""} placeholder="e.g. Premier Clean & Seal Ltd" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="companyNumber">Company number</Label>
+            <Input id="companyNumber" name="companyNumber" defaultValue={defaults.companyNumber ?? ""} />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="registeredOffice">Registered office</Label>
+            <Input id="registeredOffice" name="registeredOffice" defaultValue={defaults.registeredOffice ?? ""} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="utr">UTR</Label>
+            <Input id="utr" name="utr" defaultValue={defaults.utr ?? ""} placeholder="10 digits, spaces allowed" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cisStatus">CIS status</Label>
+            <Select id="cisStatus" name="cisStatus" defaultValue={defaults.cisStatus ?? ""}>
+              <option value="">Not set</option>
+              <option value="NOT_REGISTERED">Not registered (30% deducted)</option>
+              <option value="STANDARD">Standard registration (20% deducted)</option>
+              <option value="GROSS">Gross payment status (0% deducted)</option>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {defaults.vatRegistered && (
+        <Card>
+          <CardHeader>
+            <CardTitle>VAT domestic reverse charge</CardTitle>
+            <CardDescription>
+              A seam only -- this app never decides whether reverse charge applies to a given invoice;
+              that's for you and your accountant. Set the wording here, then turn it on per invoice when
+              it applies. See HMRC&apos;s VAT domestic reverse charge guidance for building and
+              construction services.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Label htmlFor="reverseChargeWording">Reverse charge wording</Label>
+            <Textarea
+              id="reverseChargeWording"
+              name="reverseChargeWording"
+              rows={2}
+              defaultValue={defaults.reverseChargeWording ?? ""}
+              placeholder="e.g. Reverse charge: customer to account for VAT to HMRC"
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <div className="flex items-center gap-4">
         <SaveButton />

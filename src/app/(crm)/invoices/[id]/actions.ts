@@ -216,6 +216,38 @@ export async function updateInvoicePoNumberAction(invoiceId: string, _prev: Upda
   }
 }
 
+/** Phase 2A, section 4.8 -- a plain toggle; the owner/accountant decides when it applies. */
+export async function toggleReverseChargeAction(invoiceId: string, reverseCharge: boolean): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    await InvoiceService.updateInvoiceReverseCharge(invoiceId, reverseCharge);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "invoice.reverseCharge", resourceId: invoiceId, after: { reverseCharge }, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: reverseCharge ? "Reverse charge on" : "Reverse charge off" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+/** Phase 2A, section 4. */
+export async function suggestMaterialsLineAction(invoiceId: string): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    const result = await InvoiceService.suggestMaterialsLineFromJob(invoiceId);
+    if (!result.added) return { ok: false, message: "No recorded material cost on this job to suggest." };
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "CREATE", resource: "invoice.lineItem", resourceId: invoiceId, after: { suggestedMaterials: result.amount }, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: `Added a materials line for ${result.amount.toFixed(2)}` };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
 export type UnlockState = { ok: boolean; message: string } | null;
 
 /** Admin-only -- the reason goes in the audit log, not stored on the invoice itself. */

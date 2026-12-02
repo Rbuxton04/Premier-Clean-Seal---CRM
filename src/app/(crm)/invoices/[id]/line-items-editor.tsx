@@ -13,7 +13,7 @@ import { formatGBP } from "@/lib/utils";
 import { cisCategories, cisCategoryLabels } from "@/validators/invoice-payment";
 import type { InvoiceLineItemRow } from "@/services/invoice.service";
 import {
-  addLineItemAction, updateLineItemAction, removeLineItemAction, reorderLineItemsAction, unlockInvoiceAction,
+  addLineItemAction, updateLineItemAction, removeLineItemAction, reorderLineItemsAction, unlockInvoiceAction, suggestMaterialsLineAction,
   type LineItemState, type UnlockState,
 } from "./actions";
 
@@ -99,16 +99,29 @@ export function LineItemsEditor({
   lines,
   locked,
   isAdmin,
+  hasJob,
 }: {
   invoiceId: string;
   lines: InvoiceLineItemRow[];
   locked: boolean;
   isAdmin: boolean;
+  /** Phase 2A, section 4 -- "Suggest materials from job" only makes sense when there's a job to pull MaterialUsage from. */
+  hasJob: boolean;
 }) {
   const router = useRouter();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [suggestMessage, setSuggestMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+
+  function suggestMaterials() {
+    setSuggestMessage(null);
+    startTransition(async () => {
+      const result = await suggestMaterialsLineAction(invoiceId);
+      setSuggestMessage(result.message);
+      if (result.ok) router.refresh();
+    });
+  }
 
   function move(index: number, dir: -1 | 1) {
     const j = index + dir;
@@ -196,9 +209,17 @@ export function LineItemsEditor({
         adding ? (
           <LineForm action={addLineItemAction.bind(null, invoiceId)} onDone={() => setAdding(false)} />
         ) : (
-          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Add line
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>
+              <Plus className="h-3.5 w-3.5" /> Add line
+            </Button>
+            {hasJob && (
+              <Button type="button" size="sm" variant="outline" onClick={suggestMaterials}>
+                Suggest materials from job
+              </Button>
+            )}
+            {suggestMessage && <p className="text-xs text-muted-foreground">{suggestMessage}</p>}
+          </div>
         )
       )}
     </div>

@@ -78,6 +78,8 @@ export type SendInvoiceEmailInput = {
   viewUrl: string;
   /** Rendered bank details / payment instructions block, already HTML-escaped by the caller -- empty string if the owner hasn't filled these in yet (Phase 2A, section 5). */
   paymentDetailsHtml: string;
+  /** Phase 2A, section 4 -- rendered CIS block, already HTML-escaped by the caller; empty string when cisApplies is false. */
+  cisHtml?: string;
   pdfBuffer?: Buffer;
 };
 
@@ -97,6 +99,7 @@ export async function sendInvoiceEmail(input: SendInvoiceEmailInput): Promise<vo
         View &amp; Download Invoice
       </a>
     </div>
+    ${input.cisHtml ?? ""}
     ${input.paymentDetailsHtml}
     <p>Thanks,<br/>Premier Clean &amp; Seal</p>
   `;

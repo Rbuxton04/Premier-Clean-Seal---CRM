@@ -47,12 +47,17 @@ export function RecordPaymentForm({
     );
   }
 
+  // When CIS applies, "amount received" defaults to the cash portion only
+  // (balance minus the expected CIS deduction) -- together with the
+  // pre-filled CIS field below, the two still add up to the full balance.
+  const defaultAmount = cisApplies && cisExpected != null ? balance - cisExpected : balance;
+
   return (
     <form action={formAction} className="space-y-3 rounded-md border p-3">
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="amount">Amount received (£)</Label>
-          <Input id="amount" name="amount" type="number" min="0.01" step="0.01" defaultValue={balance > 0 ? balance.toFixed(2) : undefined} required />
+          <Input id="amount" name="amount" type="number" min="0.01" step="0.01" defaultValue={defaultAmount > 0 ? defaultAmount.toFixed(2) : undefined} required />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="paidOn">Date</Label>

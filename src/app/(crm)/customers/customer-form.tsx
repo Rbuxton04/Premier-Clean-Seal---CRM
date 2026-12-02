@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 type Defaults = {
   name?: string; company?: string; phone?: string; email?: string;
   notes?: string; marketingEmail?: boolean; marketingSms?: boolean; sector?: "DOMESTIC" | "COMMERCIAL";
-  poRequired?: boolean;
+  poRequired?: boolean; cisContractor?: boolean;
 };
 
 function Submit({ label }: { label: string }) {
@@ -80,6 +80,13 @@ export function CustomerForm({ mode, id, defaults = {} }: { mode: "create" | "ed
           Requires a PO/order number before invoicing
         </label>
         <p className="text-xs text-muted-foreground">Mainly relevant for commercial customers -- warns on the job page and before sending an invoice if no PO has been recorded.</p>
+      </div>
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="cisContractor" defaultChecked={defaults.cisContractor} className="h-4 w-4 rounded border-input accent-[#3C2263]" />
+          This customer deducts CIS from payments to us
+        </label>
+        <p className="text-xs text-muted-foreground">Commercial customers only -- shows the CIS breakdown on their invoices and emails.</p>
       </div>
       <div className="flex items-center gap-3">
         <Submit label={mode === "create" ? "Create customer" : "Save changes"} />

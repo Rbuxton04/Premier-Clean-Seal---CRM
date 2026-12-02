@@ -13,6 +13,7 @@ const tabs = [
   { href: "/finance/quotes-jobs", label: "Quotes & jobs" },
   { href: "/finance/materials", label: "Materials" },
   { href: "/finance/vat", label: "VAT" },
+  { href: "/finance/cis", label: "CIS" },
 ];
 
 async function loadAccess(): Promise<{ allowed: boolean; dbOnline: boolean }> {

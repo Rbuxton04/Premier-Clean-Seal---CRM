@@ -12,6 +12,7 @@ import { formatGBP } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
 import { hasRole, canViewFinancials } from "@/lib/permissions";
 import { getInvoice, getInvoiceTimeline, isInvoiceLineEditLocked } from "@/services/invoice.service";
+import { getOrgSettings } from "@/lib/settings";
 import { deriveInvoiceStatus } from "@/lib/invoice-payment-math";
 import { paymentStatusLabels } from "@/validators/job";
 import { deleteInvoiceAction } from "../actions";
@@ -21,6 +22,7 @@ import { SendInvoiceButton } from "./send-invoice-button";
 import { MarkPaidForm } from "./mark-paid-form";
 import { LineItemsEditor } from "./line-items-editor";
 import { PoNumberField } from "./po-number-field";
+import { ReverseChargeToggle } from "./reverse-charge-toggle";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +49,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   const invoice = await getInvoice(params.id);
   if (!invoice) notFound();
   const isAdmin = hasRole(user, "ADMIN");
+  const org = await getOrgSettings().catch(() => null);
 
   const activePayments = invoice.payments.filter((p) => !p.deletedAt);
   const derived = deriveInvoiceStatus(
@@ -111,7 +114,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
       <Card>
         <CardHeader><CardTitle className="text-sm">Lines</CardTitle></CardHeader>
         <CardContent>
-          <LineItemsEditor invoiceId={invoice.id} lines={invoice.lineItems} locked={locked} isAdmin={isAdmin} />
+          <LineItemsEditor invoiceId={invoice.id} lines={invoice.lineItems} locked={locked} isAdmin={isAdmin} hasJob={Boolean(invoice.job)} />
         </CardContent>
       </Card>
 
@@ -125,6 +128,19 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               <span>{formatGBP(Number(invoice.vatAmount))}</span>
             </div>
             <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Amount due</span><span>{formatGBP(Number(invoice.amount))}</span></div>
+            {invoice.cisApplies && (
+              <div className="mt-2 space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
+                <div className="flex justify-between"><span className="text-muted-foreground">Labour</span><span>{formatGBP(Number(invoice.cisLabourTotal))}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Materials</span><span>{formatGBP(Number(invoice.cisMaterialsTotal))}</span></div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">
+                    {Number(invoice.cisRatePercent) === 0 ? "Gross payment status" : `CIS deduction at ${Number(invoice.cisRatePercent)}% on labour`}
+                  </span>
+                  <span>{formatGBP(Number(invoice.cisDeductionExpected))}</span>
+                </div>
+                <div className="flex justify-between font-medium"><span>Amount payable after CIS</span><span>{formatGBP(Number(invoice.amountDueAfterCis))}</span></div>
+              </div>
+            )}
             <div className="flex justify-between"><span className="text-muted-foreground">Settled</span><span>{formatGBP(derived.settled)}</span></div>
             <div className="flex justify-between font-medium"><span>Balance</span><span>{formatGBP(derived.balance)}</span></div>
           </CardContent>
@@ -144,6 +160,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               poRequiredButMissing={invoice.customer.poRequired && !invoice.poNumber}
             />
             <MarkPaidForm invoiceId={invoice.id} balance={derived.balance} />
+            {org?.vatRegistered && <ReverseChargeToggle invoiceId={invoice.id} reverseCharge={invoice.reverseCharge} />}
           </CardContent>
         </Card>
       </div>
@@ -152,7 +169,12 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
         <CardHeader><CardTitle className="text-sm">Payments</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <PaymentsTable invoiceId={invoice.id} payments={invoice.payments} />
-          <RecordPaymentForm invoiceId={invoice.id} balance={derived.balance} />
+          <RecordPaymentForm
+            invoiceId={invoice.id}
+            balance={derived.balance}
+            cisApplies={invoice.cisApplies}
+            cisExpected={invoice.cisDeductionExpected != null ? Number(invoice.cisDeductionExpected) : undefined}
+          />
         </CardContent>
       </Card>
 
