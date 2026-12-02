@@ -6,6 +6,10 @@ const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/request-quote(.*)",
   "/quote/(.*)",
+  // Phase 2A, section 1 -- the token link in "Send by email", same pattern
+  // as /quote/(.*) above (no portal login needed, authorised by the
+  // unguessable token alone).
+  "/invoice/(.*)",
   "/unsubscribe/(.*)",
   "/book/(.*)",
   "/api/public/(.*)",

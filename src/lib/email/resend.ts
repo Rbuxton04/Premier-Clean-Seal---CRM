@@ -68,6 +68,63 @@ export async function sendQuoteEmail(input: SendQuoteEmailInput): Promise<void> 
   }
 }
 
+export type SendInvoiceEmailInput = {
+  to: string;
+  customerName: string;
+  invoiceNumber: string;
+  amountDueFormatted: string;
+  dueDateFormatted: string;
+  poNumber?: string | null;
+  viewUrl: string;
+  /** Rendered bank details / payment instructions block, already HTML-escaped by the caller -- empty string if the owner hasn't filled these in yet (Phase 2A, section 5). */
+  paymentDetailsHtml: string;
+  pdfBuffer?: Buffer;
+};
+
+/** Phase 2A, section 1 -- modelled closely on sendQuoteEmail above, just for an already-issued invoice rather than a quote awaiting approval. */
+export async function sendInvoiceEmail(input: SendInvoiceEmailInput): Promise<void> {
+  if (!isResendConfigured()) {
+    throw new Error("RESEND_API_KEY is not set.");
+  }
+
+  const html = `
+    <p>Hi ${input.customerName},</p>
+    <p>Please find your invoice <strong>${input.invoiceNumber}</strong> from Premier Clean &amp; Seal attached.</p>
+    <p>Amount due: <strong>${input.amountDueFormatted}</strong><br/>
+    Due date: <strong>${input.dueDateFormatted}</strong>${input.poNumber ? `<br/>Your reference: <strong>${input.poNumber}</strong>` : ""}</p>
+    <div style="text-align:center; margin:20px 0;">
+      <a href="${input.viewUrl}" style="background:#3C2263; color:#ffffff; text-decoration:none; padding:12px 24px; border-radius:6px; font-size:14px; font-weight:600; display:inline-block;">
+        View &amp; Download Invoice
+      </a>
+    </div>
+    ${input.paymentDetailsHtml}
+    <p>Thanks,<br/>Premier Clean &amp; Seal</p>
+  `;
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: FROM_ADDRESS,
+      to: [input.to],
+      reply_to: REPLY_TO,
+      subject: `Invoice ${input.invoiceNumber} from Premier Clean & Seal`,
+      html,
+      attachments: input.pdfBuffer
+        ? [{ filename: `${input.invoiceNumber}.pdf`, content: input.pdfBuffer.toString("base64") }]
+        : undefined,
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Resend API error (${res.status}): ${body}`);
+  }
+}
+
 export type SendPortalLinkEmailInput = {
   to: string;
   customerName: string;

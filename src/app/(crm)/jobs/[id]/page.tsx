@@ -156,9 +156,9 @@ export default async function JobDetailPage({ params }: { params: { id: string }
                   )}
                   {job.invoice && (
                     <Button variant="outline" size="sm" asChild>
-                      <a href={`/api/jobs/${job.id}/invoice-pdf`} target="_blank" rel="noreferrer">
+                      <Link href={`/invoices/${job.invoice.id}`}>
                         <Receipt className="h-3.5 w-3.5" /> Invoice {job.invoice.invoiceNumber}
-                      </a>
+                      </Link>
                     </Button>
                   )}
                 </div>

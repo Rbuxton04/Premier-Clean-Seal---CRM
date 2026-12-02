@@ -1,19 +1,13 @@
-import Link from "next/link";
 import type { Sector } from "@prisma/client";
-import { FileDown } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
-import { formatGBP } from "@/lib/utils";
 import { listInvoices } from "@/services/invoice.service";
 import { listCustomers } from "@/services/customer.service";
-import { paymentStatuses, paymentStatusLabels } from "@/validators/job";
+import { paymentStatuses } from "@/validators/job";
 import type { InvoiceListItem } from "@/services/invoice.service";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole } from "@/lib/permissions";
-import { DeleteInvoiceButton } from "./delete-invoice-button";
-import { InvoiceSectorCell } from "./invoice-sector-cell";
+import { InvoicesTable } from "./invoices-table";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
 import { InvoiceFilters } from "./invoice-filters";
@@ -91,51 +85,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
             {hasFilters ? "No invoices match your filters." : "No invoices yet — these are raised automatically when a job is completed."}
           </p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Number</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Job</TableHead>
-                <TableHead>Due date</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Sector</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((inv) => (
-                <TableRow key={inv.id}>
-                  <TableCell className="font-medium">{inv.invoiceNumber}</TableCell>
-                  <TableCell>
-                    <Link href={`/customers/${inv.customer.id}`} className="text-primary hover:underline">{inv.customer.name}</Link>
-                  </TableCell>
-                  <TableCell>
-                    {inv.job ? <Link href={`/jobs/${inv.job.id}`} className="text-primary hover:underline">{inv.job.jobNumber}</Link> : "—"}
-                  </TableCell>
-                  <TableCell>{new Date(inv.dueDate).toLocaleDateString("en-GB")}</TableCell>
-                  <TableCell className="text-right">{formatGBP(Number(inv.amount))}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{paymentStatusLabels[inv.status as keyof typeof paymentStatusLabels] ?? inv.status}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <InvoiceSectorCell invoiceId={inv.id} sector={inv.sector} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" size="sm" asChild>
-                        <a href={`/api/invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer">
-                          <FileDown className="h-3.5 w-3.5" /> PDF
-                        </a>
-                      </Button>
-                      {isAdmin && <DeleteInvoiceButton invoiceId={inv.id} invoiceNumber={inv.invoiceNumber} />}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <InvoicesTable invoices={invoices} isAdmin={isAdmin} />
         )
       )}
     </div>

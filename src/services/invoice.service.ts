@@ -1,7 +1,12 @@
-import type { Prisma, PaymentStatus, Sector } from "@prisma/client";
+import { randomBytes } from "crypto";
+import type { Prisma, PaymentStatus, PaymentMethod, Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
+import { appUrl } from "@/lib/url";
+import { isResendConfigured, sendInvoiceEmail } from "@/lib/email/resend";
 import { renderInvoicePdfBuffer, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
+import { formatGBP } from "@/lib/utils";
+import { deriveInvoiceStatus, type PaymentForStatus } from "@/lib/invoice-payment-math";
 
 // Explicit hand-written return types — see the Prisma typing note in
 // customer.service.ts. Invoice has no organisationId column of its own, so
@@ -18,6 +23,21 @@ export type InvoiceListItem = {
   job: { id: string; jobNumber: string } | null;
 };
 
+export type InvoicePaymentItem = {
+  id: string;
+  amount: unknown;
+  cisDeducted: unknown;
+  paidOn: Date;
+  method: PaymentMethod;
+  reference: string | null;
+  source: string;
+  createdById: string | null;
+  createdAt: Date;
+  deletedAt: Date | null;
+};
+
+export type InvoiceTimelineItem = { id: string; type: string; title: string; createdAt: Date };
+
 export type InvoiceDetail = {
   id: string;
   invoiceNumber: string;
@@ -30,9 +50,11 @@ export type InvoiceDetail = {
   sector: Sector;
   dueDate: Date;
   paidAt: Date | null;
+  sentAt: Date | null;
+  viewToken: string | null;
   pdfUrl: string | null;
   createdAt: Date;
-  customer: { id: string; name: string; company: string | null };
+  customer: { id: string; name: string; company: string | null; email: string | null };
   job: {
     id: string;
     jobNumber: string;
@@ -40,11 +62,26 @@ export type InvoiceDetail = {
     depositPaid: unknown;
     property: { addressLine1: string; postcode: string } | null;
   } | null;
+  payments: InvoicePaymentItem[];
 };
 
 const listInclude = {
   customer: { select: { id: true, name: true } },
   job: { select: { id: true, jobNumber: true } },
+};
+
+const detailInclude = {
+  customer: { select: { id: true, name: true, company: true, email: true } },
+  job: {
+    select: {
+      id: true,
+      jobNumber: true,
+      price: true,
+      depositPaid: true,
+      property: { select: { addressLine1: true, postcode: true } },
+    },
+  },
+  payments: { orderBy: { paidOn: "asc" as const } },
 };
 
 export type InvoiceListFilters = {
@@ -106,18 +143,7 @@ export async function listInvoices(filters: InvoiceListFilters = {}): Promise<In
 export async function getInvoice(id: string): Promise<InvoiceDetail | null> {
   const row = await db.invoice.findFirst({
     where: { id, customer: { organisationId: ORG_ID, deletedAt: null }, deletedAt: null },
-    include: {
-      customer: { select: { id: true, name: true, company: true } },
-      job: {
-        select: {
-          id: true,
-          jobNumber: true,
-          price: true,
-          depositPaid: true,
-          property: { select: { addressLine1: true, postcode: true } },
-        },
-      },
-    },
+    include: detailInclude,
   });
   return row as InvoiceDetail | null;
 }
@@ -125,20 +151,27 @@ export async function getInvoice(id: string): Promise<InvoiceDetail | null> {
 export async function getInvoiceByJobId(jobId: string): Promise<InvoiceDetail | null> {
   const row = await db.invoice.findFirst({
     where: { jobId, deletedAt: null },
-    include: {
-      customer: { select: { id: true, name: true, company: true } },
-      job: {
-        select: {
-          id: true,
-          jobNumber: true,
-          price: true,
-          depositPaid: true,
-          property: { select: { addressLine1: true, postcode: true } },
-        },
-      },
-    },
+    include: detailInclude,
   });
   return row as InvoiceDetail | null;
+}
+
+/** Public, no-login lookup for the "Send by email" view link -- same pattern as quote.service.ts's getQuoteByToken. */
+export async function getInvoiceByToken(token: string): Promise<InvoiceDetail | null> {
+  const row = await db.invoice.findFirst({
+    where: { viewToken: token, deletedAt: null, customer: { deletedAt: null } },
+    include: detailInclude,
+  });
+  return row as InvoiceDetail | null;
+}
+
+/** The invoice detail page's own activity feed -- see the schema comment on TimelineEvent.invoiceId. */
+export async function getInvoiceTimeline(invoiceId: string): Promise<InvoiceTimelineItem[]> {
+  return db.timelineEvent.findMany({
+    where: { invoiceId },
+    select: { id: true, type: true, title: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
 }
 
 /**
@@ -159,6 +192,7 @@ export async function softDeleteInvoice(id: string, userId: string | null): Prom
   await db.timelineEvent.create({
     data: {
       customerId: invoice.customerId,
+      invoiceId: invoice.id,
       type: "INVOICE_DELETED",
       title: `Invoice ${invoice.invoiceNumber} voided${actor ? ` by ${actor.name}` : ""}`,
     },
@@ -175,7 +209,7 @@ export async function changeInvoiceSector(id: string, sector: Sector): Promise<{
 export async function restoreInvoice(id: string): Promise<void> {
   const invoice = await db.invoice.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
   await db.timelineEvent.create({
-    data: { customerId: invoice.customerId, type: "INVOICE_RESTORED", title: `Invoice ${invoice.invoiceNumber} restored` },
+    data: { customerId: invoice.customerId, invoiceId: invoice.id, type: "INVOICE_RESTORED", title: `Invoice ${invoice.invoiceNumber} restored` },
   });
 }
 
@@ -197,4 +231,223 @@ export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffe
     amount: Number(invoice.amount),
   };
   return renderInvoicePdfBuffer(data);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2A, section 1 -- payments, derived status, send by email.
+// ---------------------------------------------------------------------------
+
+/**
+ * The one place status/paidAt get written after an invoice is created --
+ * recomputes both from the sum of non-deleted payments (deriveInvoiceStatus
+ * in src/lib/invoice-payment-math.ts) and keeps the linked job's own
+ * paymentStatus/balanceDue in step: the deposit still counts as already
+ * paid, and the job becomes PAID exactly when its invoice does. Called
+ * after every payment create/undo -- never call db.invoice.update({status})
+ * directly anywhere else.
+ */
+export async function recomputeInvoiceStatus(invoiceId: string) {
+  const invoice = await db.invoice.findUniqueOrThrow({
+    where: { id: invoiceId },
+    include: { payments: true, job: true },
+  });
+
+  const forStatus: PaymentForStatus[] = invoice.payments.map((p) => ({
+    amount: Number(p.amount),
+    cisDeducted: Number(p.cisDeducted),
+    paidOn: p.paidOn,
+    deletedAt: p.deletedAt,
+  }));
+  const derived = deriveInvoiceStatus(Number(invoice.amount), forStatus);
+
+  await db.invoice.update({
+    where: { id: invoiceId },
+    data: { status: derived.status, paidAt: derived.paidAt },
+  });
+
+  if (invoice.job) {
+    const jobPrice = Number(invoice.job.price);
+    const depositPaid = Number(invoice.job.depositPaid);
+    let paymentStatus: PaymentStatus;
+    let balanceDue: number;
+    if (derived.status === "PAID") {
+      paymentStatus = "PAID";
+      balanceDue = 0;
+    } else if (derived.status === "PARTIALLY_PAID") {
+      paymentStatus = "PARTIALLY_PAID";
+      balanceDue = Math.max(0, derived.balance);
+    } else {
+      paymentStatus = depositPaid > 0 ? "DEPOSIT_PAID" : "UNPAID";
+      balanceDue = +(jobPrice - depositPaid).toFixed(2);
+    }
+    await db.job.update({ where: { id: invoice.job.id }, data: { paymentStatus, balanceDue } });
+  }
+
+  return derived;
+}
+
+export type RecordPaymentInput = {
+  amount: number;
+  cisDeducted?: number;
+  paidOn: Date;
+  method: PaymentMethod;
+  reference?: string | null;
+  createdById: string | null;
+};
+
+export async function recordPayment(invoiceId: string, input: RecordPaymentInput) {
+  const payment = await db.invoicePayment.create({
+    data: {
+      invoiceId,
+      amount: input.amount,
+      cisDeducted: input.cisDeducted ?? 0,
+      paidOn: input.paidOn,
+      method: input.method,
+      reference: input.reference || null,
+      createdById: input.createdById,
+    },
+  });
+  const derived = await recomputeInvoiceStatus(invoiceId);
+
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { customerId: true, jobId: true, invoiceNumber: true } });
+  await db.timelineEvent.create({
+    data: {
+      customerId: invoice.customerId,
+      jobId: invoice.jobId,
+      invoiceId,
+      type: "PAYMENT_RECORDED",
+      title: `Payment of ${formatGBP(input.amount)}${input.cisDeducted ? ` (+ ${formatGBP(input.cisDeducted)} CIS)` : ""} recorded against invoice ${invoice.invoiceNumber}${derived.overpaid ? " -- overpaid" : ""}`,
+    },
+  });
+
+  return { payment, derived };
+}
+
+/** Undo = soft delete, never a hard delete -- the money trail stays, it just stops counting toward settled. */
+export async function undoPayment(paymentId: string) {
+  const payment = await db.invoicePayment.update({ where: { id: paymentId }, data: { deletedAt: new Date() } });
+  const derived = await recomputeInvoiceStatus(payment.invoiceId);
+
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { id: payment.invoiceId }, select: { customerId: true, jobId: true, invoiceNumber: true } });
+  await db.timelineEvent.create({
+    data: {
+      customerId: invoice.customerId,
+      jobId: invoice.jobId,
+      invoiceId: payment.invoiceId,
+      type: "PAYMENT_UNDONE",
+      title: `Payment of ${formatGBP(Number(payment.amount))} undone on invoice ${invoice.invoiceNumber}`,
+    },
+  });
+
+  return derived;
+}
+
+export type MarkPaidResult = { ok: true; invoiceNumber: string } | { ok: false; invoiceNumber: string; message: string };
+
+/** "Mark as paid" quick action (section 1.5) -- records ONE payment for whatever's currently outstanding, on a chosen date. For tidying up invoices that were paid before this feature existed. */
+export async function markInvoicePaidForBalance(
+  invoiceId: string,
+  paidOn: Date,
+  method: PaymentMethod,
+  createdById: string | null
+): Promise<MarkPaidResult> {
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { payments: true } });
+  const forStatus: PaymentForStatus[] = invoice.payments.map((p) => ({
+    amount: Number(p.amount),
+    cisDeducted: Number(p.cisDeducted),
+    paidOn: p.paidOn,
+    deletedAt: p.deletedAt,
+  }));
+  const current = deriveInvoiceStatus(Number(invoice.amount), forStatus);
+  if (current.balance <= 0) {
+    return { ok: false, invoiceNumber: invoice.invoiceNumber, message: "Already paid in full." };
+  }
+  await recordPayment(invoiceId, { amount: current.balance, paidOn, method, createdById });
+  return { ok: true, invoiceNumber: invoice.invoiceNumber };
+}
+
+export type BulkMarkPaidResult = { marked: number; skipped: Array<{ invoiceNumber: string; message: string }> };
+
+export async function bulkMarkInvoicesPaid(
+  invoiceIds: string[],
+  paidOn: Date,
+  method: PaymentMethod,
+  createdById: string | null
+): Promise<BulkMarkPaidResult> {
+  let marked = 0;
+  const skipped: Array<{ invoiceNumber: string; message: string }> = [];
+  for (const id of invoiceIds) {
+    const result = await markInvoicePaidForBalance(id, paidOn, method, createdById);
+    if (result.ok) marked++;
+    else skipped.push({ invoiceNumber: result.invoiceNumber, message: result.message });
+  }
+  return { marked, skipped };
+}
+
+export type SendInvoiceResult = { emailed: boolean; to: string | null; viewUrl: string; pdfHref: string };
+
+/**
+ * "Send by email" (section 1.6). Always ensures a view token exists (so
+ * staff have a shareable link even when the email leg can't run), but only
+ * sets Invoice.sentAt and logs it as sent when an email actually went out
+ * -- an invoice with no real send yet stays editable (section 2) and out of
+ * the chaser run (section 5), which an unsent "send" attempt shouldn't
+ * change.
+ */
+export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
+  const invoice = await db.invoice.findUniqueOrThrow({ where: { id }, include: { customer: { select: { name: true, email: true } } } });
+
+  const token = invoice.viewToken ?? randomBytes(24).toString("hex");
+  if (!invoice.viewToken) {
+    await db.invoice.update({ where: { id }, data: { viewToken: token } });
+  }
+  const viewUrl = `${appUrl()}/invoice/${token}`;
+  const pdfHref = `/api/invoices/${id}/pdf`;
+
+  if (!invoice.customer.email) {
+    return { emailed: false, to: null, viewUrl, pdfHref };
+  }
+
+  if (!isResendConfigured()) {
+    return { emailed: false, to: invoice.customer.email, viewUrl, pdfHref };
+  }
+
+  const refreshed = (await getInvoice(id))!;
+  try {
+    const buffer = await getInvoicePdfBuffer(refreshed);
+    await sendInvoiceEmail({
+      to: invoice.customer.email,
+      customerName: invoice.customer.name,
+      invoiceNumber: invoice.invoiceNumber,
+      amountDueFormatted: formatGBP(Number(invoice.amount)),
+      dueDateFormatted: invoice.dueDate.toLocaleDateString("en-GB"),
+      viewUrl,
+      paymentDetailsHtml: "",
+      pdfBuffer: buffer,
+    });
+  } catch {
+    return { emailed: false, to: invoice.customer.email, viewUrl, pdfHref };
+  }
+
+  await db.invoice.update({ where: { id }, data: { sentAt: new Date() } });
+  await db.communicationLog.create({
+    data: {
+      customerId: invoice.customerId,
+      direction: "OUTBOUND",
+      channel: "EMAIL",
+      subject: `Invoice ${invoice.invoiceNumber} from Premier Clean & Seal`,
+      body: `Invoice ${invoice.invoiceNumber} (${formatGBP(Number(invoice.amount))}, due ${invoice.dueDate.toLocaleDateString("en-GB")}) emailed to ${invoice.customer.email}.`,
+    },
+  });
+  await db.timelineEvent.create({
+    data: {
+      customerId: invoice.customerId,
+      jobId: invoice.jobId,
+      invoiceId: id,
+      type: "INVOICE_SENT",
+      title: `Invoice ${invoice.invoiceNumber} emailed to ${invoice.customer.email}`,
+    },
+  });
+
+  return { emailed: true, to: invoice.customer.email, viewUrl, pdfHref };
 }

@@ -1,0 +1,145 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, FileDown, Trash2 } from "lucide-react";
+import { BrandSwoosh } from "@/components/shell/brand-swoosh";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SectorBadge } from "@/components/sector-badge";
+import { Timeline } from "@/app/(crm)/customers/[id]/timeline";
+import { RecordActionButton } from "@/components/record-action-button";
+import { formatGBP } from "@/lib/utils";
+import { getCurrentUser } from "@/lib/auth";
+import { hasRole, canViewFinancials } from "@/lib/permissions";
+import { getInvoice, getInvoiceTimeline } from "@/services/invoice.service";
+import { deriveInvoiceStatus } from "@/lib/invoice-payment-math";
+import { paymentStatusLabels } from "@/validators/job";
+import { deleteInvoiceAction } from "../actions";
+import { RecordPaymentForm } from "./record-payment-form";
+import { PaymentsTable } from "./payments-table";
+import { SendInvoiceButton } from "./send-invoice-button";
+import { MarkPaidForm } from "./mark-paid-form";
+
+export const dynamic = "force-dynamic";
+
+const statusBadgeVariant: Record<string, "success" | "warning" | "danger" | "outline"> = {
+  PAID: "success",
+  PARTIALLY_PAID: "warning",
+  DEPOSIT_PAID: "warning",
+  OVERDUE: "danger",
+  UNPAID: "outline",
+  REFUNDED: "outline",
+};
+
+export default async function InvoiceDetailPage({ params }: { params: { id: string } }) {
+  const user = await getCurrentUser();
+  if (!canViewFinancials(user?.roles ?? [])) {
+    return (
+      <div className="space-y-4">
+        <h1 className="font-display text-2xl font-semibold tracking-tight">Invoice</h1>
+        <Badge variant="warning">Invoices are restricted to Admin and Office roles.</Badge>
+      </div>
+    );
+  }
+
+  const invoice = await getInvoice(params.id);
+  if (!invoice) notFound();
+  const isAdmin = hasRole(user, "ADMIN");
+
+  const derived = deriveInvoiceStatus(
+    Number(invoice.amount),
+    invoice.payments.map((p) => ({ amount: Number(p.amount), cisDeducted: Number(p.cisDeducted), paidOn: p.paidOn, deletedAt: p.deletedAt }))
+  );
+  const timeline = await getInvoiceTimeline(invoice.id);
+
+  const isOverdue = (invoice.status === "UNPAID" || invoice.status === "PARTIALLY_PAID") && new Date(invoice.dueDate) < new Date();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link href="/invoices" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" /> Back to invoices
+        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-2xl font-semibold tracking-tight">{invoice.invoiceNumber}</h1>
+            <SectorBadge sector={invoice.sector} />
+            <Badge variant={isOverdue ? "danger" : statusBadgeVariant[invoice.status] ?? "outline"}>
+              {isOverdue ? "Overdue" : paymentStatusLabels[invoice.status as keyof typeof paymentStatusLabels] ?? invoice.status}
+            </Badge>
+            {derived.overpaid && <Badge variant="warning">Overpaid</Badge>}
+          </div>
+          {isAdmin && (
+            <RecordActionButton
+              label="Void / delete"
+              pendingLabel="Voiding…"
+              variant="destructive"
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              confirmMessage={`Are you sure you want to void/delete invoice ${invoice.invoiceNumber}? It will be hidden but can be restored by an admin.`}
+              action={() => deleteInvoiceAction(invoice.id)}
+              redirectTo="/invoices"
+            />
+          )}
+        </div>
+        <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
+        <p className="mt-2 text-sm text-muted-foreground">
+          <Link href={`/customers/${invoice.customer.id}`} className="text-primary hover:underline">{invoice.customer.name}</Link>
+          {invoice.job && (
+            <>
+              {" — "}
+              <Link href={`/jobs/${invoice.job.id}`} className="text-primary hover:underline">{invoice.job.jobNumber}</Link>
+            </>
+          )}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Issued {new Date(invoice.createdAt).toLocaleDateString("en-GB")} — Due {new Date(invoice.dueDate).toLocaleDateString("en-GB")}
+          {invoice.sentAt && ` — Sent ${new Date(invoice.sentAt).toLocaleDateString("en-GB")}`}
+        </p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Totals</CardTitle></CardHeader>
+          <CardContent className="space-y-1.5 text-sm">
+            <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatGBP(Number(invoice.subtotal))}</span></div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">{invoice.vatApplied ? `VAT (${Number(invoice.vatRatePercent)}%)` : "VAT (not registered)"}</span>
+              <span>{formatGBP(Number(invoice.vatAmount))}</span>
+            </div>
+            <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Amount due</span><span>{formatGBP(Number(invoice.amount))}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Settled</span><span>{formatGBP(derived.settled)}</span></div>
+            <div className="flex justify-between font-medium"><span>Balance</span><span>{formatGBP(derived.balance)}</span></div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Actions</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-start gap-3">
+            <Button variant="outline" size="sm" asChild>
+              <a href={`/api/invoices/${invoice.id}/pdf`} target="_blank" rel="noreferrer">
+                <FileDown className="h-3.5 w-3.5" /> Download PDF
+              </a>
+            </Button>
+            <SendInvoiceButton invoiceId={invoice.id} hasBeenSent={Boolean(invoice.sentAt)} />
+            <MarkPaidForm invoiceId={invoice.id} balance={derived.balance} />
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Payments</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <PaymentsTable invoiceId={invoice.id} payments={invoice.payments} />
+          <RecordPaymentForm invoiceId={invoice.id} balance={derived.balance} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Activity</CardTitle></CardHeader>
+        <CardContent>
+          <Timeline events={timeline} />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

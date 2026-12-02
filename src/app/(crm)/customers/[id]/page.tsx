@@ -6,8 +6,10 @@ import { listTags } from "@/services/tag.service";
 import { listProductOptions } from "@/services/property.service";
 import { listAlbums, listDocuments } from "@/services/media.service";
 import { listPortalTokens } from "@/services/portal.service";
+import { listInvoices } from "@/services/invoice.service";
 import { getCurrentUser } from "@/lib/auth";
-import { hasRole } from "@/lib/permissions";
+import { hasRole, canViewFinancials } from "@/lib/permissions";
+import { CustomerInvoicesPanel } from "./customer-invoices-panel";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +39,8 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
   const portalTokens = await listPortalTokens(customer.id).catch(() => []);
   const currentUser = await getCurrentUser();
   const isAdmin = hasRole(currentUser, "ADMIN");
+  const canSeeInvoices = canViewFinancials(currentUser?.roles ?? []);
+  const invoices = canSeeInvoices ? await listInvoices({ customerId: customer.id }).catch(() => []) : [];
 
   const stat = (label: string, value: string) => (
     <div className="rounded-lg border bg-card px-4 py-3">
@@ -103,6 +107,9 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
                 content: <TagsPanel customerId={customer.id} allTags={allTags.map((t) => ({ id: t.id, name: t.name, colour: t.colour }))} assigned={customer.tags.map((t) => t.id)} />,
               },
               { id: "timeline", label: "Timeline", content: <Timeline events={customer.timeline as any} /> },
+              ...(canSeeInvoices
+                ? [{ id: "invoices", label: `Invoices${invoices.length ? ` (${invoices.length})` : ""}`, content: <CustomerInvoicesPanel invoices={invoices} /> }]
+                : []),
               {
                 id: "gallery",
                 label: `Gallery${albums.length ? ` (${albums.length})` : ""}`,

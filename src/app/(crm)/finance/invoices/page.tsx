@@ -96,7 +96,7 @@ export default async function FinanceInvoicesPage({ searchParams }: { searchPara
                 <TableCell className="font-medium">
                   <span className="inline-flex items-center gap-1.5">
                     <SectorBadge sector={inv.sector} />
-                    {inv.invoiceNumber}
+                    <Link href={`/invoices/${inv.id}`} className="text-primary hover:underline">{inv.invoiceNumber}</Link>
                   </span>
                   {inv.deletedAt && <Badge variant="outline" className="ml-2">Voided</Badge>}
                 </TableCell>
