@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import type { Prisma, PaymentStatus, PaymentMethod, Sector } from "@prisma/client";
+import type { Prisma, PaymentStatus, PaymentMethod, Sector, LineItemKind, CisCategory } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { appUrl } from "@/lib/url";
@@ -7,6 +7,7 @@ import { isResendConfigured, sendInvoiceEmail } from "@/lib/email/resend";
 import { renderInvoicePdfBuffer, type InvoicePdfData } from "@/lib/pdf/invoice-pdf";
 import { formatGBP } from "@/lib/utils";
 import { deriveInvoiceStatus, type PaymentForStatus } from "@/lib/invoice-payment-math";
+import { computeTotalsFromLines } from "@/lib/invoice-line-math";
 
 // Explicit hand-written return types — see the Prisma typing note in
 // customer.service.ts. Invoice has no organisationId column of its own, so
@@ -38,6 +39,18 @@ export type InvoicePaymentItem = {
 
 export type InvoiceTimelineItem = { id: string; type: string; title: string; createdAt: Date };
 
+export type InvoiceLineItemRow = {
+  id: string;
+  description: string;
+  quantity: unknown;
+  unit: string;
+  unitPrice: unknown;
+  total: unknown;
+  sortOrder: number;
+  kind: LineItemKind;
+  cisCategory: CisCategory;
+};
+
 export type InvoiceDetail = {
   id: string;
   invoiceNumber: string;
@@ -52,6 +65,7 @@ export type InvoiceDetail = {
   paidAt: Date | null;
   sentAt: Date | null;
   viewToken: string | null;
+  editUnlocked: boolean;
   pdfUrl: string | null;
   createdAt: Date;
   customer: { id: string; name: string; company: string | null; email: string | null };
@@ -63,6 +77,7 @@ export type InvoiceDetail = {
     property: { addressLine1: string; postcode: string } | null;
   } | null;
   payments: InvoicePaymentItem[];
+  lineItems: InvoiceLineItemRow[];
 };
 
 const listInclude = {
@@ -82,7 +97,14 @@ const detailInclude = {
     },
   },
   payments: { orderBy: { paidOn: "asc" as const } },
+  lineItems: { orderBy: { sortOrder: "asc" as const } },
 };
+
+/** Whether the invoice's lines can still be edited -- see the schema comment on Invoice.editUnlocked. */
+export function isInvoiceLineEditLocked(invoice: { sentAt: Date | null; editUnlocked: boolean }, hasActivePayment: boolean): boolean {
+  if (invoice.editUnlocked) return false;
+  return Boolean(invoice.sentAt) || hasActivePayment;
+}
 
 export type InvoiceListFilters = {
   /** Bounds the invoice's createdAt -- the same field the list already sorts and displays as its date column. */
@@ -213,6 +235,13 @@ export async function restoreInvoice(id: string): Promise<void> {
   });
 }
 
+/**
+ * Always renders fresh from the invoice's CURRENT line items/totals --
+ * never from the cached Invoice.pdfUrl file (nothing in this app actually
+ * serves that URL; it's written at creation as a best-effort artifact
+ * only). So an edited invoice's PDF is correct the moment it's
+ * downloaded, with no separate "regenerate" step needed.
+ */
 export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffer> {
   const data: InvoicePdfData = {
     invoiceNumber: invoice.invoiceNumber,
@@ -222,8 +251,7 @@ export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffe
     customerName: invoice.customer.name,
     customerCompany: invoice.customer.company,
     propertyAddress: invoice.job?.property ? `${invoice.job.property.addressLine1}, ${invoice.job.property.postcode}` : null,
-    jobPrice: invoice.job ? Number(invoice.job.price) : Number(invoice.amount),
-    depositPaid: invoice.job ? Number(invoice.job.depositPaid) : 0,
+    lines: invoice.lineItems.map((l) => ({ description: l.description, quantity: Number(l.quantity), unit: l.unit, unitPrice: Number(l.unitPrice), total: Number(l.total) })),
     subtotal: Number(invoice.subtotal),
     vatApplied: invoice.vatApplied,
     vatRatePercent: Number(invoice.vatRatePercent),
@@ -450,4 +478,97 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
   });
 
   return { emailed: true, to: invoice.customer.email, viewUrl, pdfHref };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2A, section 2 -- line items, editable until sent/paid.
+// ---------------------------------------------------------------------------
+
+async function recomputeInvoiceTotalsFromLines(invoiceId: string): Promise<void> {
+  const [invoice, lines] = await Promise.all([
+    db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { vatApplied: true, vatRatePercent: true } }),
+    db.invoiceLineItem.findMany({ where: { invoiceId }, select: { total: true } }),
+  ]);
+  // vatApplied/vatRatePercent stay exactly as snapshotted when the invoice
+  // was issued -- editing lines changes the base, never the rate that was
+  // in force at issue.
+  const totals = computeTotalsFromLines(
+    lines.map((l) => ({ total: Number(l.total) })),
+    { vatRegistered: invoice.vatApplied, vatRatePercent: Number(invoice.vatRatePercent) }
+  );
+  await db.invoice.update({ where: { id: invoiceId }, data: { subtotal: totals.subtotal, vatAmount: totals.vatAmount, amount: totals.total } });
+  // The total the status is measured against just changed -- re-derive it
+  // (e.g. a payment that exactly cleared the old total may no longer).
+  await recomputeInvoiceStatus(invoiceId);
+}
+
+async function assertLineEditable(invoiceId: string): Promise<void> {
+  const invoice = await db.invoice.findUniqueOrThrow({
+    where: { id: invoiceId },
+    select: { sentAt: true, editUnlocked: true, payments: { where: { deletedAt: null }, select: { id: true }, take: 1 } },
+  });
+  if (isInvoiceLineEditLocked(invoice, invoice.payments.length > 0)) {
+    throw new Error("This invoice is locked for editing -- it's been sent or has a payment. An admin can unlock it.");
+  }
+}
+
+export type LineItemInput = { description: string; quantity: number; unit: string; unitPrice: number; kind?: LineItemKind; cisCategory?: CisCategory };
+
+export async function addLineItem(invoiceId: string, input: LineItemInput): Promise<void> {
+  await assertLineEditable(invoiceId);
+  const count = await db.invoiceLineItem.count({ where: { invoiceId } });
+  await db.invoiceLineItem.create({
+    data: {
+      invoiceId,
+      description: input.description,
+      quantity: input.quantity,
+      unit: input.unit,
+      unitPrice: input.unitPrice,
+      total: +(input.quantity * input.unitPrice).toFixed(2),
+      sortOrder: count,
+      kind: input.kind ?? "STANDARD",
+      cisCategory: input.cisCategory ?? "LABOUR",
+    },
+  });
+  await recomputeInvoiceTotalsFromLines(invoiceId);
+}
+
+export async function updateLineItem(invoiceId: string, lineId: string, input: LineItemInput): Promise<void> {
+  await assertLineEditable(invoiceId);
+  await db.invoiceLineItem.update({
+    where: { id: lineId },
+    data: {
+      description: input.description,
+      quantity: input.quantity,
+      unit: input.unit,
+      unitPrice: input.unitPrice,
+      total: +(input.quantity * input.unitPrice).toFixed(2),
+      kind: input.kind ?? "STANDARD",
+      cisCategory: input.cisCategory ?? "LABOUR",
+    },
+  });
+  await recomputeInvoiceTotalsFromLines(invoiceId);
+}
+
+export async function removeLineItem(invoiceId: string, lineId: string): Promise<void> {
+  await assertLineEditable(invoiceId);
+  await db.invoiceLineItem.delete({ where: { id: lineId } });
+  await recomputeInvoiceTotalsFromLines(invoiceId);
+}
+
+/** Persists a full new ordering (drag/up-down reorder on the detail page) -- every id in orderedLineIds must belong to this invoice. */
+export async function reorderLineItems(invoiceId: string, orderedLineIds: string[]): Promise<void> {
+  await assertLineEditable(invoiceId);
+  await db.$transaction(orderedLineIds.map((id, index) => db.invoiceLineItem.update({ where: { id, invoiceId }, data: { sortOrder: index } })));
+}
+
+export type UnlockResult = { invoiceNumber: string };
+
+/** Admin-only override (enforced by the caller) -- lets editing resume on an invoice that's been sent or paid. Deliberately never re-locks itself; the audit entry (written by the caller, with the reason) is the record of why. */
+export async function unlockInvoiceForEditing(invoiceId: string): Promise<UnlockResult> {
+  const invoice = await db.invoice.update({ where: { id: invoiceId }, data: { editUnlocked: true } });
+  await db.timelineEvent.create({
+    data: { customerId: invoice.customerId, jobId: invoice.jobId, invoiceId, type: "INVOICE_UNLOCKED", title: `Invoice ${invoice.invoiceNumber} unlocked for editing` },
+  });
+  return { invoiceNumber: invoice.invoiceNumber };
 }

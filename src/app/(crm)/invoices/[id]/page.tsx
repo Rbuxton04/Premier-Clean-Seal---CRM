@@ -11,7 +11,7 @@ import { RecordActionButton } from "@/components/record-action-button";
 import { formatGBP } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
 import { hasRole, canViewFinancials } from "@/lib/permissions";
-import { getInvoice, getInvoiceTimeline } from "@/services/invoice.service";
+import { getInvoice, getInvoiceTimeline, isInvoiceLineEditLocked } from "@/services/invoice.service";
 import { deriveInvoiceStatus } from "@/lib/invoice-payment-math";
 import { paymentStatusLabels } from "@/validators/job";
 import { deleteInvoiceAction } from "../actions";
@@ -19,6 +19,7 @@ import { RecordPaymentForm } from "./record-payment-form";
 import { PaymentsTable } from "./payments-table";
 import { SendInvoiceButton } from "./send-invoice-button";
 import { MarkPaidForm } from "./mark-paid-form";
+import { LineItemsEditor } from "./line-items-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   if (!invoice) notFound();
   const isAdmin = hasRole(user, "ADMIN");
 
+  const activePayments = invoice.payments.filter((p) => !p.deletedAt);
   const derived = deriveInvoiceStatus(
     Number(invoice.amount),
     invoice.payments.map((p) => ({ amount: Number(p.amount), cisDeducted: Number(p.cisDeducted), paidOn: p.paidOn, deletedAt: p.deletedAt }))
@@ -53,6 +55,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   const timeline = await getInvoiceTimeline(invoice.id);
 
   const isOverdue = (invoice.status === "UNPAID" || invoice.status === "PARTIALLY_PAID") && new Date(invoice.dueDate) < new Date();
+  const locked = isInvoiceLineEditLocked(invoice, activePayments.length > 0);
 
   return (
     <div className="space-y-6">
@@ -96,6 +99,13 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           {invoice.sentAt && ` — Sent ${new Date(invoice.sentAt).toLocaleDateString("en-GB")}`}
         </p>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Lines</CardTitle></CardHeader>
+        <CardContent>
+          <LineItemsEditor invoiceId={invoice.id} lines={invoice.lineItems} locked={locked} isAdmin={isAdmin} />
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

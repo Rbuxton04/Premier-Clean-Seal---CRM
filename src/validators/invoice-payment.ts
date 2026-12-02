@@ -31,3 +31,20 @@ export const bulkMarkPaidSchema = z.object({
   paidOn: z.coerce.date(),
   method: z.enum(paymentMethods),
 });
+
+// Phase 2A, section 2.
+export const lineItemKinds = ["STANDARD", "DAY_RATE", "DEPOSIT_DEDUCTION"] as const;
+export const cisCategories = ["LABOUR", "MATERIALS"] as const;
+export const cisCategoryLabels: Record<(typeof cisCategories)[number], string> = { LABOUR: "Labour", MATERIALS: "Materials" };
+
+export const lineItemSchema = z.object({
+  description: z.string().min(1, "Enter a description").max(300),
+  quantity: z.coerce.number().positive("Enter a quantity greater than zero"),
+  unit: z.string().min(1).max(30),
+  unitPrice: z.coerce.number(),
+  cisCategory: z.enum(cisCategories).default("LABOUR"),
+});
+
+export const unlockInvoiceSchema = z.object({
+  reason: z.string().min(1, "Enter a reason").max(300),
+});

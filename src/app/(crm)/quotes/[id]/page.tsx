@@ -112,7 +112,13 @@ async function EditableQuote({ quoteId }: { quoteId: string }) {
       quoteNumber={quote.quoteNumber}
       customers={customers}
       products={products}
-      org={{ vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent), defaultWarrantyMonths: org.defaultWarrantyMonths }}
+      org={{
+        vatRegistered: org.vatRegistered,
+        vatRatePercent: Number(org.vatRatePercent),
+        defaultWarrantyMonths: org.defaultWarrantyMonths,
+        dayRatePerOperativeGbp: org.dayRatePerOperativeGbp != null ? Number(org.dayRatePerOperativeGbp) : null,
+        minMetresPerOperative: org.minMetresPerOperative,
+      }}
       sectorDefaults={{
         DOMESTIC: { quoteTerms: sectorDefaults.DOMESTIC.quoteTerms, depositPercent: sectorDefaults.DOMESTIC.depositPercent },
         COMMERCIAL: { quoteTerms: sectorDefaults.COMMERCIAL.quoteTerms, depositPercent: sectorDefaults.COMMERCIAL.depositPercent },

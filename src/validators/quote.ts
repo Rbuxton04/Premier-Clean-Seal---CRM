@@ -21,11 +21,19 @@ export const quoteStatusBadgeVariant: Record<(typeof quoteStatuses)[number], "de
   EXPIRED: "warning",
 };
 
+// Phase 2A, section 2 -- additive, defaults STANDARD/LABOUR. Only commercial
+// quotes show controls for these in the builder, but every line carries
+// them so they already exist by the time CIS (section 4) needs cisCategory.
+export const lineItemKinds = ["STANDARD", "DAY_RATE", "DEPOSIT_DEDUCTION"] as const;
+export const cisCategories = ["LABOUR", "MATERIALS"] as const;
+
 export const lineItemSchema = z.object({
   description: z.string().min(1, "Description is required"),
   quantity: z.coerce.number().positive("Quantity must be greater than 0"),
   unit: z.string().min(1, "Unit is required"),
   unitPrice: z.coerce.number().nonnegative("Unit price can't be negative"),
+  kind: z.enum(lineItemKinds).default("STANDARD"),
+  cisCategory: z.enum(cisCategories).default("LABOUR"),
 });
 export type LineItemInput = z.infer<typeof lineItemSchema>;
 

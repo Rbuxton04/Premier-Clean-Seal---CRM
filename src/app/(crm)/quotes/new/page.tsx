@@ -73,7 +73,13 @@ export default async function NewQuotePage({ searchParams }: { searchParams: { e
         mode="create"
         customers={customers}
         products={products}
-        org={{ vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent), defaultWarrantyMonths: org.defaultWarrantyMonths }}
+        org={{
+          vatRegistered: org.vatRegistered,
+          vatRatePercent: Number(org.vatRatePercent),
+          defaultWarrantyMonths: org.defaultWarrantyMonths,
+          dayRatePerOperativeGbp: org.dayRatePerOperativeGbp != null ? Number(org.dayRatePerOperativeGbp) : null,
+          minMetresPerOperative: org.minMetresPerOperative,
+        }}
         initial={initial}
         takeoffId={searchParams.takeoffId}
         sectorDefaults={{

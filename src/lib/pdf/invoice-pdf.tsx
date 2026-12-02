@@ -3,6 +3,8 @@ import fs from "fs";
 import path from "path";
 import { Document, Page, View, Text, Image, Svg, Path, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
 
+export type InvoicePdfLine = { description: string; quantity: number; unit: string; unitPrice: number; total: number };
+
 export type InvoicePdfData = {
   invoiceNumber: string;
   jobNumber: string | null;
@@ -11,8 +13,7 @@ export type InvoicePdfData = {
   customerName: string;
   customerCompany: string | null;
   propertyAddress: string | null;
-  jobPrice: number;
-  depositPaid: number;
+  lines: InvoicePdfLine[];
   subtotal: number;
   vatApplied: boolean;
   vatRatePercent: number;
@@ -42,6 +43,9 @@ const styles = StyleSheet.create({
   tableHeaderRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: PLUM, paddingBottom: 4, marginBottom: 4 },
   tableRow: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#E0E0E0", paddingVertical: 5 },
   colDescription: { flex: 3, paddingRight: 6 },
+  colQty: { flex: 1, textAlign: "right", paddingRight: 8 },
+  colUnit: { flex: 1, paddingRight: 6 },
+  colPrice: { flex: 1, textAlign: "right", paddingRight: 8 },
   colAmount: { flex: 1, textAlign: "right" },
   th: { fontSize: 8, textTransform: "uppercase", letterSpacing: 0.5, color: SLATE },
   totalsBlock: { alignSelf: "flex-end", width: 220, marginTop: 8 },
@@ -100,18 +104,20 @@ function InvoiceDocument({ data, logoSrc }: { data: InvoicePdfData; logoSrc: str
         <View style={styles.table}>
           <View style={styles.tableHeaderRow}>
             <Text style={[styles.th, styles.colDescription]}>Description</Text>
-            <Text style={[styles.th, styles.colAmount]}>Amount</Text>
+            <Text style={[styles.th, styles.colQty]}>Qty</Text>
+            <Text style={[styles.th, styles.colUnit]}>Unit</Text>
+            <Text style={[styles.th, styles.colPrice]}>Unit price</Text>
+            <Text style={[styles.th, styles.colAmount]}>Total</Text>
           </View>
-          <View style={styles.tableRow}>
-            <Text style={styles.colDescription}>Job price{data.jobNumber ? ` — ${data.jobNumber}` : ""}</Text>
-            <Text style={styles.colAmount}>{gbp(data.jobPrice)}</Text>
-          </View>
-          {data.depositPaid > 0 && (
-            <View style={styles.tableRow}>
-              <Text style={styles.colDescription}>Less: deposit paid</Text>
-              <Text style={styles.colAmount}>-{gbp(data.depositPaid)}</Text>
+          {data.lines.map((line, i) => (
+            <View key={i} style={styles.tableRow}>
+              <Text style={styles.colDescription}>{line.description}</Text>
+              <Text style={styles.colQty}>{line.quantity}</Text>
+              <Text style={styles.colUnit}>{line.unit}</Text>
+              <Text style={styles.colPrice}>{gbp(line.unitPrice)}</Text>
+              <Text style={styles.colAmount}>{gbp(line.total)}</Text>
             </View>
-          )}
+          ))}
         </View>
 
         <View style={styles.totalsBlock}>

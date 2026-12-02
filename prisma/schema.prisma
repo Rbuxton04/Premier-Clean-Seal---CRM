@@ -26,6 +26,15 @@ model Organisation {
   defaultWarrantyMonths Int     @default(12)
   defaultReminderMonths Int     @default(12)
 
+  // ----- Invoicing (Phase 2A) -----
+  // Day rate, section 2 -- null and unseeded on purpose: this is the
+  // owner's own price to set (Settings -> Invoicing), never a value this
+  // app invents. minMetresPerOperative defaults to 125, the owner's own
+  // stated rule ("below 125 m per operative, charge a day rate"), so it's
+  // the one default in this whole block that IS seeded.
+  dayRatePerOperativeGbp Decimal? @db.Decimal(12, 2)
+  minMetresPerOperative  Int      @default(125)
+
   // Numbering. Format = literal prefix + run of 0s giving pad width.
   // e.g. "#Q-0000" -> #Q-0001, #Q-0002 ...
   quoteNumberFormat   String @default("#Q-0000")
@@ -432,6 +441,24 @@ model Quote {
   @@index([organisationId, sector])
 }
 
+// Phase 2A, section 2 -- shared by QuoteLineItem and InvoiceLineItem so a
+// quote line's kind/cisCategory carry straight through when it's copied
+// onto an invoice at completion.
+enum LineItemKind {
+  STANDARD
+  DAY_RATE
+  DEPOSIT_DEDUCTION
+}
+
+// CIS (section 4) only ever deducts from labour, never materials the
+// subcontractor paid for -- every line needs to say which it is so the
+// CIS base can be computed. Defaults to LABOUR since most of this app's
+// existing lines (sealant/fitting work) are labour, not materials resale.
+enum CisCategory {
+  LABOUR
+  MATERIALS
+}
+
 model QuoteLineItem {
   id          String  @id @default(cuid())
   quoteId     String
@@ -442,6 +469,11 @@ model QuoteLineItem {
   unitPrice   Decimal @db.Decimal(12, 2)
   total       Decimal @db.Decimal(12, 2)
   sortOrder   Int     @default(0)
+  // Additive, defaults STANDARD/LABOUR -- only commercial quotes show
+  // these in the builder (section 2.5), but every quote line carries them
+  // so nothing needs a separate migration once CIS (section 4) lands.
+  kind        LineItemKind @default(STANDARD)
+  cisCategory CisCategory  @default(LABOUR)
 }
 
 // ---------------------------------------------------------------------------
@@ -744,6 +776,16 @@ model Invoice {
   viewToken      String?          @unique
   payments       InvoicePayment[]
   timeline       TimelineEvent[]
+  lineItems      InvoiceLineItem[]
+  // Phase 2A, section 2 -- lines are editable until the invoice is sent
+  // or has a (non-deleted) payment; isInvoiceLocked in
+  // src/lib/invoice-payment-math.ts is the one function that decides
+  // that, from sentAt/payments plus this override. Admin's "Unlock to
+  // edit" sets this true with a reason (logged to the audit log, not
+  // stored here -- the override itself needs no reason text at rest);
+  // there is deliberately no automatic re-lock, so staff can keep editing
+  // across more than one visit once unlocked.
+  editUnlocked   Boolean          @default(false)
   pdfUrl         String?
   createdAt      DateTime      @default(now())
   // Soft delete ("void") — mirrors Customer.deletedAt / Job.deletedAt.
@@ -752,6 +794,27 @@ model Invoice {
   // action in invoice.service.ts.
   deletedAt      DateTime?
   deletedById    String?
+}
+
+// Phase 2A, section 2. onDelete: Cascade here (unlike InvoicePayment's
+// deliberate lack of it below) -- a line item has no life of its own
+// once its invoice is gone, and Invoice is never hard-deleted in
+// practice anyway (only voided), so this never actually fires outside
+// of the odd manual cleanup.
+model InvoiceLineItem {
+  id          String       @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Decimal      @db.Decimal(10, 2)
+  unit        String
+  unitPrice   Decimal      @db.Decimal(12, 2)
+  total       Decimal      @db.Decimal(12, 2)
+  sortOrder   Int          @default(0)
+  kind        LineItemKind @default(STANDARD)
+  cisCategory CisCategory  @default(LABOUR)
+
+  @@index([invoiceId])
 }
 
 // Phase 2A, section 1. Part payments are allowed (several rows per

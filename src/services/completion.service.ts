@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ORG_ID, getOrgSettings, applyVat } from "@/lib/settings";
+import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
 import { isSupabaseStorageConfigured, uploadFile } from "@/lib/storage/supabase";
 import { renderWarrantyPdfBuffer } from "@/lib/pdf/warranty-pdf";
@@ -8,6 +8,7 @@ import { applicationAreaLabels } from "@/validators/completion";
 import type { CompletionInput } from "@/validators/completion";
 import { decrementStockForUsage } from "@/services/materials.service";
 import { getSectorDefault } from "@/services/sector-defaults.service";
+import { computeTotalsFromLines, lineTotal } from "@/lib/invoice-line-math";
 
 function addMonths(d: Date, months: number): Date {
   const result = new Date(d);
@@ -50,7 +51,11 @@ export type FinishJobResult = {
 export async function finishJob(jobId: string, input: CompletionInput): Promise<FinishJobResult> {
   const job = await db.job.findUniqueOrThrow({
     where: { id: jobId },
-    include: { customer: true, property: true },
+    include: {
+      customer: true,
+      property: true,
+      quote: { include: { lineItems: { orderBy: { sortOrder: "asc" } } } },
+    },
   });
   const org = await getOrgSettings();
   // Sector Phase 1, section 5 -- a sector-specific override wins where set,
@@ -159,8 +164,54 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
 
   const price = Number(job.price);
   const depositPaid = Number(job.depositPaid);
-  const subtotal = +(price - depositPaid).toFixed(2);
-  const vat = applyVat(subtotal, org);
+
+  // Phase 2A, section 2 -- lines first, totals always computed FROM them
+  // (computeTotalsFromLines), never the other way round. If the job came
+  // from a quote, its lines are copied across as-is (each one's `total`
+  // is already VAT-exclusive, same basis Invoice.subtotal has always
+  // used) -- plus an "Adjustment" line if the job's price was changed
+  // after conversion, and plus a deposit-deduction line if a deposit was
+  // taken. Both of those are converted from the job's own VAT-inclusive
+  // figures back to the quote's VAT-exclusive basis by the same divisor
+  // the quote's own total/subtotal relationship implies -- a no-op while
+  // vatApplied is false, as it is for every quote to date.
+  type InvoiceLineDraft = { description: string; quantity: number; unit: string; unitPrice: number; total: number; kind: "STANDARD" | "DAY_RATE" | "DEPOSIT_DEDUCTION"; cisCategory: "LABOUR" | "MATERIALS"; sortOrder: number };
+  const lines: InvoiceLineDraft[] = [];
+
+  if (job.quote && job.quote.lineItems.length > 0) {
+    for (const li of job.quote.lineItems) {
+      lines.push({
+        description: li.description,
+        quantity: Number(li.quantity),
+        unit: li.unit,
+        unitPrice: Number(li.unitPrice),
+        total: Number(li.total),
+        kind: li.kind,
+        cisCategory: li.cisCategory,
+        sortOrder: lines.length,
+      });
+    }
+    const quoteVatDivisor = 1 + Number(job.quote.vatRatePercent) / 100;
+    const priceDiff = +(price - Number(job.quote.total)).toFixed(2);
+    if (Math.abs(priceDiff) > 0.005) {
+      const preVatDiff = +(priceDiff / quoteVatDivisor).toFixed(2);
+      lines.push({ description: "Adjustment", quantity: 1, unit: "each", unitPrice: preVatDiff, total: preVatDiff, kind: "STANDARD", cisCategory: "LABOUR", sortOrder: lines.length });
+    }
+    if (depositPaid > 0) {
+      const preVatDeposit = +(depositPaid / quoteVatDivisor).toFixed(2);
+      lines.push({ description: "Less: deposit paid", quantity: 1, unit: "job", unitPrice: -preVatDeposit, total: -preVatDeposit, kind: "DEPOSIT_DEDUCTION", cisCategory: "LABOUR", sortOrder: lines.length });
+    }
+  } else {
+    // No quote (or an empty one) -- a single job-price line, same basis
+    // this app has always used (job.price treated as the VAT-exclusive
+    // figure here, matching every invoice issued before this section).
+    lines.push({ description: `Job price — ${job.jobNumber}`, quantity: 1, unit: "job", unitPrice: price, total: lineTotal(1, price), kind: "STANDARD", cisCategory: "LABOUR", sortOrder: 0 });
+    if (depositPaid > 0) {
+      lines.push({ description: "Less: deposit paid", quantity: 1, unit: "job", unitPrice: -depositPaid, total: -depositPaid, kind: "DEPOSIT_DEDUCTION", cisCategory: "LABOUR", sortOrder: lines.length });
+    }
+  }
+
+  const totals = computeTotalsFromLines(lines, { vatRegistered: org.vatRegistered, vatRatePercent: Number(org.vatRatePercent) });
   const invoiceNumber = await nextDocumentNumber(ORG_ID, "invoice");
   const dueDate = new Date(actualEnd);
   dueDate.setDate(dueDate.getDate() + sectorDefault.invoiceDueDays);
@@ -174,13 +225,14 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       // so there is no "else the customer's" branch to reach in practice,
       // but see the schema comment on Invoice.sector for the stated rule.
       sector: job.sector,
-      subtotal,
-      vatApplied: vat.vatApplied,
-      vatRatePercent: vat.vatRatePercent,
-      vatAmount: vat.vatAmount,
-      amount: vat.total,
+      subtotal: totals.subtotal,
+      vatApplied: totals.vatApplied,
+      vatRatePercent: totals.vatRatePercent,
+      vatAmount: totals.vatAmount,
+      amount: totals.total,
       status: "UNPAID",
       dueDate,
+      lineItems: { create: lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, total: l.total, sortOrder: l.sortOrder, kind: l.kind, cisCategory: l.cisCategory })) },
     },
   });
 
@@ -193,13 +245,12 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       customerName: job.customer.name,
       customerCompany: job.customer.company,
       propertyAddress: job.property ? `${job.property.addressLine1}, ${job.property.postcode}` : null,
-      jobPrice: price,
-      depositPaid,
-      subtotal,
-      vatApplied: vat.vatApplied,
-      vatRatePercent: vat.vatRatePercent,
-      vatAmount: vat.vatAmount,
-      amount: vat.total,
+      lines,
+      subtotal: totals.subtotal,
+      vatApplied: totals.vatApplied,
+      vatRatePercent: totals.vatRatePercent,
+      vatAmount: totals.vatAmount,
+      amount: totals.total,
     });
     if (isSupabaseStorageConfigured()) {
       const pdfUrl = await uploadFile(`invoices/${invoiceNumber}.pdf`, buffer, "application/pdf");

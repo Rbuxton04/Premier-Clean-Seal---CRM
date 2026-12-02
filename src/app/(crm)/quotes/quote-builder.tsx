@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,17 +9,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
-import { quoteUnits } from "@/validators/quote";
+import { quoteUnits, cisCategories, type LineItemInput } from "@/validators/quote";
 import { createQuoteAction, updateQuoteAction, type QuoteFormState } from "./actions";
 import { QuotePreview } from "./quote-preview";
 import { sectors, sectorLabels, type Sector } from "@/lib/sector";
+import { dayRateLineTotal, isBelowMinMetresPerOperative } from "@/lib/invoice-line-math";
 
-type Row = { key: string; description: string; quantity: number; unit: string; unitPrice: number };
+type LineItemKind = LineItemInput["kind"];
+type CisCategory = LineItemInput["cisCategory"];
+type Row = { key: string; description: string; quantity: number; unit: string; unitPrice: number; kind: LineItemKind; cisCategory: CisCategory };
 
 let rowSeq = 0;
 function newRow(partial?: Partial<Row>): Row {
   rowSeq += 1;
-  return { key: `row-${rowSeq}`, description: "", quantity: 1, unit: "each", unitPrice: 0, ...partial };
+  return { key: `row-${rowSeq}`, description: "", quantity: 1, unit: "each", unitPrice: 0, kind: "STANDARD", cisCategory: "LABOUR", ...partial };
 }
 
 /** Mirrors applyVat() in src/lib/settings.ts for the live preview — that
@@ -34,6 +37,90 @@ function computeTotals(subtotal: number, org: { vatRegistered: boolean; vatRateP
 function SubmitButton({ label }: { label: string }) {
   const { pending } = useFormStatus();
   return <Button type="submit" disabled={pending}>{pending ? "Saving…" : label}</Button>;
+}
+
+/** Phase 2A, section 2.5 -- commercial-only: an explicit day-rate line (operatives x days x the owner's own rate), plus a below-125m/operative hint that only ever acts on a click, never automatically. */
+function DayRateControls({
+  rows,
+  setRows,
+  operatives,
+  setOperatives,
+  days,
+  setDays,
+  dayRatePerOperativeGbp,
+  minMetresPerOperative,
+  dismissedHint,
+  setDismissedHint,
+}: {
+  rows: Row[];
+  setRows: Dispatch<SetStateAction<Row[]>>;
+  operatives: number;
+  setOperatives: (n: number) => void;
+  days: number;
+  setDays: (n: number) => void;
+  dayRatePerOperativeGbp: number | null;
+  minMetresPerOperative: number;
+  dismissedHint: boolean;
+  setDismissedHint: (v: boolean) => void;
+}) {
+  const totalMetres = rows.filter((r) => r.unit === "metres").reduce((sum, r) => sum + r.quantity, 0);
+  const hasDayRateLine = rows.some((r) => r.kind === "DAY_RATE");
+  const showHint = !hasDayRateLine && !dismissedHint && isBelowMinMetresPerOperative(totalMetres, operatives, minMetresPerOperative);
+
+  function applyDayRateLine() {
+    if (dayRatePerOperativeGbp == null) return;
+    const unitPrice = dayRatePerOperativeGbp;
+    const quantity = operatives * days;
+    const description = `Day rate — ${operatives} operative${operatives === 1 ? "" : "s"} × ${days} day${days === 1 ? "" : "s"}`;
+    setRows((rs) => {
+      const existingIdx = rs.findIndex((r) => r.kind === "DAY_RATE");
+      if (existingIdx >= 0) {
+        const next = [...rs];
+        next[existingIdx] = { ...next[existingIdx], description, quantity, unit: "operative-day", unitPrice };
+        return next;
+      }
+      return [...rs, newRow({ description, quantity, unit: "operative-day", unitPrice, kind: "DAY_RATE" })];
+    });
+    setDismissedHint(false);
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2 rounded-md border p-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Operatives</Label>
+          <Input type="number" min="1" className="w-20" value={operatives} onChange={(e) => setOperatives(Math.max(1, Number(e.target.value)))} />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Days</Label>
+          <Input type="number" min="0.5" step="0.5" className="w-20" value={days} onChange={(e) => setDays(Math.max(0.5, Number(e.target.value)))} />
+        </div>
+        {dayRatePerOperativeGbp == null ? (
+          <a href="/settings/invoicing" className="text-xs text-primary underline">Set a day rate in Settings to use this</a>
+        ) : (
+          <Button type="button" size="sm" variant="outline" onClick={applyDayRateLine}>
+            {hasDayRateLine ? "Update day-rate line" : "Add day-rate line"}
+          </Button>
+        )}
+      </div>
+
+      {showHint && dayRatePerOperativeGbp != null && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+          <span>Below {minMetresPerOperative}m per operative — consider a day rate.</span>
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => {
+              if (window.confirm("Switch to a day-rate line? This adds (or replaces) a day-rate line based on the operatives/days entered.")) applyDayRateLine();
+            }}
+          >
+            Switch to day rate
+          </button>
+          <button type="button" className="font-medium underline" onClick={() => setDismissedHint(true)}>Dismiss</button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function QuoteBuilder({
@@ -54,7 +141,7 @@ export function QuoteBuilder({
   takeoffId?: string;
   customers: Array<{ id: string; name: string; company: string | null; sector: Sector }>;
   products: Array<{ id: string; manufacturer: string; name: string; colour: string }>;
-  org: { vatRegistered: boolean; vatRatePercent: number; defaultWarrantyMonths: number };
+  org: { vatRegistered: boolean; vatRatePercent: number; defaultWarrantyMonths: number; dayRatePerOperativeGbp: number | null; minMetresPerOperative: number };
   /** Sector Phase 1, section 5 -- only the two fields this form prefills from; invoice days/warranty/reminder/marketing-enabled live server-side only. */
   sectorDefaults: Record<Sector, { quoteTerms: string | null; depositPercent: number | null }>;
   initial: {
@@ -65,7 +152,7 @@ export function QuoteBuilder({
     warrantyMonths: number;
     depositAmount?: number;
     sector: Sector;
-    lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number }>;
+    lineItems: Array<{ description: string; quantity: number; unit: string; unitPrice: number; kind?: LineItemKind; cisCategory?: CisCategory }>;
   };
 }) {
   const action = mode === "create" ? createQuoteAction : updateQuoteAction.bind(null, quoteId!);
@@ -86,6 +173,10 @@ export function QuoteBuilder({
   const [rows, setRows] = useState<Row[]>(() =>
     initial.lineItems.length > 0 ? initial.lineItems.map((i) => newRow(i)) : [newRow()]
   );
+  // Phase 2A, section 2.5 -- day rate / below-125m hint, commercial quotes only.
+  const [operatives, setOperatives] = useState(1);
+  const [days, setDays] = useState(1);
+  const [dismissedHint, setDismissedHint] = useState(false);
 
   // Sector Phase 1, section 5 -- a brand new quote with no terms typed yet
   // prefills from the starting sector's default, once, on mount. Nothing
@@ -150,7 +241,7 @@ export function QuoteBuilder({
         <input
           type="hidden"
           name="lineItemsJson"
-          value={JSON.stringify(rows.map(({ description, quantity, unit, unitPrice }) => ({ description, quantity, unit, unitPrice })))}
+          value={JSON.stringify(rows.map(({ description, quantity, unit, unitPrice, kind, cisCategory }) => ({ description, quantity, unit, unitPrice, kind, cisCategory })))}
         />
 
         {mode === "create" ? (
@@ -266,6 +357,21 @@ export function QuoteBuilder({
                     <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                   </button>
                 </div>
+                {/* CIS category (section 4) only matters for commercial work -- domestic quotes never show it. */}
+                {sector === "COMMERCIAL" && (
+                  <div className="col-span-12 flex items-center gap-2">
+                    {row.kind === "DAY_RATE" && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Day rate</span>}
+                    <Label className="text-xs text-muted-foreground">CIS:</Label>
+                    <Select
+                      className="h-7 w-32 text-xs"
+                      value={row.cisCategory}
+                      onChange={(e) => updateRow(row.key, { cisCategory: e.target.value as CisCategory })}
+                      aria-label="CIS category"
+                    >
+                      {cisCategories.map((c) => <option key={c} value={c}>{c === "LABOUR" ? "Labour" : "Materials"}</option>)}
+                    </Select>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -273,6 +379,21 @@ export function QuoteBuilder({
             <Plus className="h-3.5 w-3.5" /> Add line
           </Button>
           {state?.errors?.lineItems && <p className="text-xs text-destructive">{state.errors.lineItems}</p>}
+
+          {sector === "COMMERCIAL" && (
+            <DayRateControls
+              rows={rows}
+              setRows={setRows}
+              operatives={operatives}
+              setOperatives={setOperatives}
+              days={days}
+              setDays={setDays}
+              dayRatePerOperativeGbp={org.dayRatePerOperativeGbp}
+              minMetresPerOperative={org.minMetresPerOperative}
+              dismissedHint={dismissedHint}
+              setDismissedHint={setDismissedHint}
+            />
+          )}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">

@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import type { QuoteStatus, Sector } from "@prisma/client";
+import type { QuoteStatus, Sector, LineItemKind, CisCategory } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings, applyVat } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
@@ -41,6 +41,8 @@ export type QuoteLineItemDetail = {
   unitPrice: unknown;
   total: unknown;
   sortOrder: number;
+  kind: LineItemKind;
+  cisCategory: CisCategory;
 };
 
 export type QuoteDetail = {
@@ -127,6 +129,8 @@ function computeLineItems(lineItems: QuoteFormInput["lineItems"]) {
     unitPrice: item.unitPrice,
     total: +(item.quantity * item.unitPrice).toFixed(2),
     sortOrder: i,
+    kind: item.kind ?? "STANDARD",
+    cisCategory: item.cisCategory ?? "LABOUR",
   }));
 }
 

@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
-import { recordPaymentSchema, markPaidSchema } from "@/validators/invoice-payment";
-import { requirePermission, ForbiddenError } from "@/lib/permissions";
+import { recordPaymentSchema, markPaidSchema, lineItemSchema, unlockInvoiceSchema } from "@/validators/invoice-payment";
+import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
 import type { RecordActionResult } from "@/components/record-action-button";
 
@@ -108,6 +108,106 @@ export async function sendInvoiceAction(invoiceId: string): Promise<SendInvoiceS
     await writeAudit({ userId, action: "SEND", resource: "invoice", resourceId: invoiceId, after: { emailed: result.emailed, to: result.to }, ip });
     revalidatePath(`/invoices/${invoiceId}`);
     return { ok: true, ...result };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2A, section 2 -- line items.
+// ---------------------------------------------------------------------------
+
+export type LineItemState = { ok: boolean; message: string } | null;
+
+function parseLineItemForm(formData: FormData) {
+  return lineItemSchema.safeParse({
+    description: formData.get("description"),
+    quantity: formData.get("quantity"),
+    unit: formData.get("unit"),
+    unitPrice: formData.get("unitPrice"),
+    cisCategory: formData.get("cisCategory") || "LABOUR",
+  });
+}
+
+export async function addLineItemAction(invoiceId: string, _prev: LineItemState, formData: FormData): Promise<LineItemState> {
+  try {
+    await requirePermission("invoices", "update");
+    const parsed = parseLineItemForm(formData);
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
+
+    await InvoiceService.addLineItem(invoiceId, parsed.data);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "CREATE", resource: "invoice.lineItem", resourceId: invoiceId, after: parsed.data, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: "Line added" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export async function updateLineItemAction(invoiceId: string, lineId: string, _prev: LineItemState, formData: FormData): Promise<LineItemState> {
+  try {
+    await requirePermission("invoices", "update");
+    const parsed = parseLineItemForm(formData);
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
+
+    await InvoiceService.updateLineItem(invoiceId, lineId, parsed.data);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "invoice.lineItem", resourceId: lineId, after: parsed.data, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: "Line updated" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export async function removeLineItemAction(invoiceId: string, lineId: string): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    await InvoiceService.removeLineItem(invoiceId, lineId);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "DELETE", resource: "invoice.lineItem", resourceId: lineId, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: "Removed" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export async function reorderLineItemsAction(invoiceId: string, orderedLineIds: string[]): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    await InvoiceService.reorderLineItems(invoiceId, orderedLineIds);
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: "Reordered" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export type UnlockState = { ok: boolean; message: string } | null;
+
+/** Admin-only -- the reason goes in the audit log, not stored on the invoice itself. */
+export async function unlockInvoiceAction(invoiceId: string, _prev: UnlockState, formData: FormData): Promise<UnlockState> {
+  try {
+    const actor = await requireAdmin();
+    const parsed = unlockInvoiceSchema.safeParse({ reason: formData.get("reason") });
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Enter a reason." };
+
+    const result = await InvoiceService.unlockInvoiceForEditing(invoiceId);
+    const { ip } = await actorContext();
+    await writeAudit({ userId: actor.id, action: "UPDATE", resource: "invoice.unlock", resourceId: invoiceId, after: { reason: parsed.data.reason }, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: `${result.invoiceNumber} unlocked for editing` };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
