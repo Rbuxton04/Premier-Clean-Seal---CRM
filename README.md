@@ -4,9 +4,11 @@ AI-powered CRM and customer-lifecycle platform for Premier Clean & Seal, built t
 the full journey: **enquiry → AI analysis → quote → job → completion → warranty → automated
 yearly marketing → repeat customer**.
 
-**This repository is at Milestone 0** — foundation, branding, database schema, auth, layout
-shell, settings, and deployment pipeline. See `docs/` and the project plan for the full
-13-milestone roadmap.
+**All 13 core milestones are complete** (see below), plus the Drawings
+plan-measuring tool, hotel & room tracking, a Domestic/Commercial split
+across the whole app, and commercial invoicing (CIS, payment terms,
+automated overdue reminders). See `docs/` for the schema-change process
+and backup/restore steps.
 
 ## Brand
 
@@ -164,9 +166,17 @@ render.yaml        one-click Render blueprint
 
 ## Milestones
 
-0 Foundation ✅ · 1 Customers · 2 Lead capture & Kanban · 3 AI enquiry analysis ·
-4 Quotes & e-approval ✅ · 5 Jobs & calendar · 6 Completion, materials & warranty ·
-7 Galleries & documents · 8 Automated marketing · 9 Dashboard charts & insights ·
-10 AI search · 11 Customer portal · 12 Hardening & GDPR
+0 Foundation ✅ · 1 Customers ✅ · 2 Lead capture & Kanban ✅ · 3 AI enquiry
+analysis ✅ · 4 Quotes & e-approval ✅ · 5 Jobs & calendar ✅ ·
+6 Completion, materials & warranty ✅ · 7 Galleries & documents ✅ ·
+8 Automated marketing ✅ · 9 Dashboard charts & insights ✅ ·
+10 AI search ✅ · 11 Customer portal ✅ · 12 Hardening & GDPR ✅ ·
+13 Job map & route planner ✅
 
-Commit at the end of each milestone: `git tag m0-foundation` etc.
+Built since: a Property & Room Tracker (hotel groups/rooms/work-log
+history), a Certifications tracker, a Materials catalogue, a Finance
+area, the Drawings plan-measuring tool (scale calibration, snapping,
+marked-up PDF export, rate card), Sector Phase 1 (Domestic/Commercial
+on every record, a top-bar filter, per-sector defaults), and Phase 2A
+commercial invoicing (payments, line items, day rates, PO numbers,
+CIS, payment terms, automated chasers).
