@@ -5,7 +5,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { hasRole } from "@/lib/permissions";
 import { appUrl } from "@/lib/url";
 import { xeroRedirectUri } from "@/lib/xero/config";
+import { getOrgSettings } from "@/lib/settings";
 import { getXeroStatus, type XeroStatus } from "@/services/xero-connection.service";
+import { getXeroSettings, loadXeroMappingOptions, taxMappingNeedsReview } from "@/services/xero-settings.service";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +16,7 @@ import { RecordActionButton } from "@/components/record-action-button";
 import { disconnectXeroAction } from "./actions";
 import { ChooseTenantForm } from "./choose-tenant-form";
 import { xeroCallbackMessages } from "./xero-messages";
+import { XeroMappingForm } from "./mapping-form";
 
 export const dynamic = "force-dynamic";
 
@@ -143,6 +146,36 @@ function ConnectionCard({ status, redirectUri }: { status: XeroStatus; redirectU
   );
 }
 
+/** Section 2 -- only once an organisation is connected (the dropdowns come from it). */
+async function MappingCard() {
+  const org = await getOrgSettings();
+  const [settings, loaded] = await Promise.all([getXeroSettings(), loadXeroMappingOptions(Number(org.vatRatePercent))]);
+  const needsReview = taxMappingNeedsReview(settings, org.vatRegistered);
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>Xero mapping</CardTitle>
+          {!settings.saved && <Badge variant="warning">Not saved yet -- nothing is sent to Xero until it is</Badge>}
+        </div>
+        <CardDescription>Which Xero accounts and tax rates CRM invoices use. Ideally set these with your accountant.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {needsReview && (
+          <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            Your VAT registration has changed since this mapping was saved -- review the tax rates below (with your accountant) and save again.
+          </p>
+        )}
+        {loaded.ok ? (
+          <XeroMappingForm settings={settings} options={loaded.options} vatRegistered={org.vatRegistered} />
+        ) : (
+          <p role="alert" className="text-sm text-destructive">Couldn&apos;t load accounts and tax rates from Xero: {loaded.message}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Phase 2B -- Settings -> Integrations. Admin only. */
 export default async function IntegrationsPage({ searchParams }: { searchParams: { xero?: string } }) {
   const user = await getCurrentUser();
@@ -168,6 +201,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       )}
       <div className="max-w-3xl space-y-6">
         <ConnectionCard status={status} redirectUri={redirectUri} />
+        {status.state === "connected" && <MappingCard />}
       </div>
     </div>
   );

@@ -136,6 +136,15 @@ buttons or chips on invoices, manual payment recording works, and the
 - **Connect** in Settings -> Integrations (Admin only). Tokens are stored
   encrypted, never logged, never sent to the browser, and never written to
   a backup (see `docs/BACKUPS.md`).
+- **Mapping** (Settings -> Integrations, once connected): the Xero sales
+  account for labour lines and for materials lines (both default to the
+  organisation's standard Sales account), the tax rate while not VAT
+  registered (defaults to Xero's "No VAT"), the VAT and reverse-charge
+  rates (owner's choice), Draft (default) or Approved, automatic on
+  customer send (default) or manual, and an optional branding theme.
+  Nothing is sent to Xero until the mapping has been saved once. Turning
+  VAT registration on or off afterwards shows a "review the tax mapping"
+  warning.
 - **Plan:** Xero's free developer Starter plan (up to 5 connections) is
   enough for one business connecting its own organisation.
 

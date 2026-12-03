@@ -94,6 +94,7 @@ model Organisation {
   takeoffMaterialDefaults TakeoffMaterialDefaults?
   sectorDefaults          SectorDefaults[]
   xeroConnections         XeroConnection[]
+  xeroSettings            XeroSettings?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -1720,4 +1721,45 @@ model XeroConnection {
   updatedAt        DateTime     @updatedAt
 
   @@index([organisationId, disconnectedAt])
+}
+
+// Section 2 -- how CRM invoices map onto the connected Xero organisation.
+// Its own one-row-per-organisation table rather than columns on
+// XeroConnection, so a disconnect/reconnect keeps the owner's choices.
+// Every code here is one the owner picked from a dropdown loaded live from
+// Xero (accounts, tax rates, branding themes) -- none are invented by this
+// app. Null = not chosen yet; a push refuses to run until the ones it needs
+// are set.
+enum XeroSendStatus {
+  DRAFT      // the owner or accountant approves it in Xero (default)
+  AUTHORISED // goes straight in as Approved
+}
+
+enum XeroSendMode {
+  ON_CUSTOMER_SEND // "Automatically when I send the invoice to the customer" (default)
+  MANUAL           // "Only when I click Send to Xero"
+}
+
+model XeroSettings {
+  id                   String         @id @default(cuid())
+  organisationId       String         @unique
+  organisation         Organisation   @relation(fields: [organisationId], references: [id])
+  // Xero account codes, by InvoiceLineItem.cisCategory.
+  labourAccountCode    String?
+  materialsAccountCode String?
+  // Xero TaxType codes: used while not VAT registered; for VAT-registered
+  // invoices; and for reverse-charge invoices (the owner's own choice).
+  noVatTaxType         String?
+  vatTaxType           String?
+  reverseChargeTaxType String?
+  sendStatus           XeroSendStatus @default(DRAFT)
+  sendMode             XeroSendMode   @default(ON_CUSTOMER_SEND)
+  brandingThemeId      String?
+  // Organisation.vatRegistered as it was when this mapping was last saved
+  // -- if it differs now, the settings card warns that the tax mapping
+  // needs reviewing.
+  savedWithVatRegistered Boolean?
+  updatedById          String? // plain scalar (no relation)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
 }

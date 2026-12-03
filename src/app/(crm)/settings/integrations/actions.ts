@@ -5,6 +5,8 @@ import { z } from "zod";
 import { requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
 import * as XeroConnection from "@/services/xero-connection.service";
+import * as XeroSettings from "@/services/xero-settings.service";
+import { xeroSettingsSchema } from "@/validators/xero";
 import type { RecordActionResult } from "@/components/record-action-button";
 
 // Phase 2B, section 1 -- Settings -> Integrations -> Xero. Admin only,
@@ -45,6 +47,42 @@ export async function chooseXeroTenantAction(_prev: ChooseTenantState, formData:
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2B, section 2 -- mapping settings.
+// ---------------------------------------------------------------------------
+
+export type SaveXeroSettingsState = { ok: boolean; message: string } | null;
+
+export async function saveXeroSettingsAction(_prev: SaveXeroSettingsState, formData: FormData): Promise<SaveXeroSettingsState> {
+  try {
+    const actor = await requireAdmin();
+    const textOrNull = (key: string): string | null => {
+      const v = String(formData.get(key) ?? "").trim();
+      return v === "" ? null : v;
+    };
+    const parsed = xeroSettingsSchema.safeParse({
+      labourAccountCode: textOrNull("labourAccountCode"),
+      materialsAccountCode: textOrNull("materialsAccountCode"),
+      noVatTaxType: textOrNull("noVatTaxType"),
+      vatTaxType: textOrNull("vatTaxType"),
+      reverseChargeTaxType: textOrNull("reverseChargeTaxType"),
+      sendStatus: formData.get("sendStatus"),
+      sendMode: formData.get("sendMode"),
+      brandingThemeId: textOrNull("brandingThemeId"),
+    });
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
+
+    const { before } = await XeroSettings.saveXeroSettings(parsed.data, actor.id);
+    const { ip } = await actorContext();
+    await writeAudit({ userId: actor.id, action: "UPDATE", resource: "xero.settings", before, after: parsed.data, ip });
+    revalidatePath("/settings/integrations");
+    return { ok: true, message: "Xero mapping saved" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
   }
 }
