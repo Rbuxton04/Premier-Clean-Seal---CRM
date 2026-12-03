@@ -27,6 +27,10 @@ export type InvoiceListItem = {
   createdAt: Date;
   customer: { id: string; name: string };
   job: { id: string; jobNumber: string } | null;
+  /** Phase 2B, section 4 -- only shown when Xero is connected. */
+  xeroInvoiceId: string | null;
+  xeroStatus: string | null;
+  xeroSyncError: string | null;
 };
 
 export type InvoicePaymentItem = {

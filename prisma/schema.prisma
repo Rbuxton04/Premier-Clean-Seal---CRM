@@ -900,6 +900,20 @@ model Invoice {
   // there is deliberately no automatic re-lock, so staff can keep editing
   // across more than one visit once unlocked.
   editUnlocked   Boolean          @default(false)
+  // Phase 2B, section 4 -- the Xero copy of this invoice. xeroInvoiceId is
+  // unique when present (two CRM invoices can never point at the same Xero
+  // invoice). xeroStatus is Xero's own status string as last seen (DRAFT,
+  // SUBMITTED, AUTHORISED, PAID, VOIDED, DELETED). xeroSyncError holds the
+  // last push/sync problem in plain English (null = fine). xeroPushedHash
+  // is a fingerprint of exactly what was last sent (lines, accounts, tax,
+  // dates, reference) -- comparing it with the current invoice is how
+  // "changed in the CRM after it went to Xero" is detected, without
+  // guessing from timestamps.
+  xeroInvoiceId  String?          @unique
+  xeroStatus     String?
+  xeroSyncedAt   DateTime?
+  xeroSyncError  String?
+  xeroPushedHash String?
   pdfUrl         String?
   createdAt      DateTime      @default(now())
   // Soft delete ("void") — mirrors Customer.deletedAt / Job.deletedAt.

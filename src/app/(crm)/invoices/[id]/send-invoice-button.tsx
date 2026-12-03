@@ -40,6 +40,9 @@ export function SendInvoiceButton({
       </Button>
       {result && !result.ok && <p className="text-xs text-destructive">{result.message}</p>}
       {result && result.ok && result.emailed && <p className="text-xs text-emerald-600">Sent to {result.to}.</p>}
+      {result && result.ok && result.xero && (
+        <p className={result.xero.ok ? "text-xs text-emerald-600" : "text-xs text-destructive"}>Xero: {result.xero.message}</p>
+      )}
       {result && result.ok && !result.emailed && !result.to && (
         <p className="text-xs text-muted-foreground">
           This customer has no email on file -- download the PDF to send it another way:{" "}

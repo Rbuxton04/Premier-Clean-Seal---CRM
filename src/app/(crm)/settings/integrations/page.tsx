@@ -202,6 +202,19 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <div className="max-w-3xl space-y-6">
         <ConnectionCard status={status} redirectUri={redirectUri} />
         {status.state === "connected" && <MappingCard />}
+        {status.state === "connected" && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Link existing Xero invoices</CardTitle>
+              <CardDescription>
+                Run once after connecting: matches invoices already in Xero to CRM invoices by number, for you to confirm, so nothing is sent twice.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild size="sm" variant="outline"><Link href="/settings/integrations/link-invoices">Open the link tool</Link></Button>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

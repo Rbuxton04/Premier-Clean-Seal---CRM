@@ -24,6 +24,11 @@ import { LineItemsEditor } from "./line-items-editor";
 import { PoNumberField } from "./po-number-field";
 import { ReverseChargeToggle } from "./reverse-charge-toggle";
 import { ChaseControls } from "./chase-controls";
+import { XeroInvoicePanel } from "./xero-invoice-panel";
+import { XeroStatusChip } from "@/components/xero/xero-status-chip";
+import { isXeroLinked } from "@/services/xero-connection.service";
+import { getInvoiceXeroView, CHANGED_AFTER_APPROVAL_MESSAGE } from "@/services/xero-invoice.service";
+import { xeroInvoiceUrl } from "@/lib/xero/config";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +63,9 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     invoice.payments.map((p) => ({ amount: Number(p.amount), cisDeducted: Number(p.cisDeducted), paidOn: p.paidOn, deletedAt: p.deletedAt }))
   );
   const timeline = await getInvoiceTimeline(invoice.id);
+  // Phase 2B -- nothing Xero-related renders unless Xero is connected.
+  const xeroOn = await isXeroLinked().catch(() => false);
+  const xeroView = xeroOn ? await getInvoiceXeroView(invoice.id) : null;
 
   const isOverdue = (invoice.status === "UNPAID" || invoice.status === "PARTIALLY_PAID") && new Date(invoice.dueDate) < new Date();
   const locked = isInvoiceLineEditLocked(invoice, activePayments.length > 0);
@@ -76,6 +84,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               {isOverdue ? "Overdue" : paymentStatusLabels[invoice.status as keyof typeof paymentStatusLabels] ?? invoice.status}
             </Badge>
             {derived.overpaid && <Badge variant="warning">Overpaid</Badge>}
+            {xeroView && <XeroStatusChip xeroInvoiceId={xeroView.xeroInvoiceId} xeroStatus={xeroView.xeroStatus} xeroSyncError={xeroView.xeroSyncError} />}
           </div>
           {isAdmin && (
             <RecordActionButton
@@ -165,6 +174,29 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           </CardContent>
         </Card>
       </div>
+
+      {xeroView && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Xero</CardTitle></CardHeader>
+          <CardContent>
+            <XeroInvoicePanel
+              invoiceId={invoice.id}
+              customerId={invoice.customer.id}
+              xeroUrl={xeroView.xeroInvoiceId ? xeroInvoiceUrl(xeroView.xeroInvoiceId) : null}
+              view={{
+                linked: xeroView.linked,
+                xeroStatus: xeroView.xeroStatus,
+                xeroSyncedAt: xeroView.xeroSyncedAt ? xeroView.xeroSyncedAt.toISOString() : null,
+                xeroSyncError: xeroView.xeroSyncError,
+                changedSincePush: xeroView.changedSincePush,
+                changedAfterApproval: xeroView.changedAfterApproval,
+              }}
+              isAdmin={isAdmin}
+              changedAfterApprovalMessage={CHANGED_AFTER_APPROVAL_MESSAGE}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {Boolean(invoice.sentAt) && (derived.status === "UNPAID" || derived.status === "PARTIALLY_PAID") && (
         <Card>

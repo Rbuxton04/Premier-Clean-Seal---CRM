@@ -8,6 +8,7 @@ import type { InvoiceListItem } from "@/services/invoice.service";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole } from "@/lib/permissions";
 import { InvoicesTable } from "./invoices-table";
+import { isXeroLinked } from "@/services/xero-connection.service";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
 import { InvoiceFilters } from "./invoice-filters";
@@ -49,6 +50,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
     );
   }
   const isAdmin = hasRole(user, "ADMIN");
+  const xeroOn = await isXeroLinked().catch(() => false);
   const sectorFilter = await getSectorFilter();
   const { invoices, customers, dbOnline } = await loadInvoices(searchParams, sectorFilter ?? undefined);
   const hasFilters = Boolean(
@@ -85,7 +87,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
             {hasFilters ? "No invoices match your filters." : "No invoices yet — these are raised automatically when a job is completed."}
           </p>
         ) : (
-          <InvoicesTable invoices={invoices} isAdmin={isAdmin} />
+          <InvoicesTable invoices={invoices} isAdmin={isAdmin} xeroOn={xeroOn} />
         )
       )}
     </div>

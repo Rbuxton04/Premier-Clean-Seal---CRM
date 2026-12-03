@@ -7,6 +7,8 @@ import { writeAudit, actorContext } from "@/lib/audit";
 import * as XeroConnection from "@/services/xero-connection.service";
 import * as XeroSettings from "@/services/xero-settings.service";
 import { xeroSettingsSchema } from "@/validators/xero";
+import * as XeroInvoices from "@/services/xero-invoice.service";
+import { describeXeroError } from "@/services/xero-api.service";
 import type { RecordActionResult } from "@/components/record-action-button";
 
 // Phase 2B, section 1 -- Settings -> Integrations -> Xero. Admin only,
@@ -84,5 +86,32 @@ export async function saveXeroSettingsAction(_prev: SaveXeroSettingsState, formD
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2B, section 4.6 -- one-off "Link existing Xero invoices".
+// ---------------------------------------------------------------------------
+
+const linkPairsSchema = z
+  .array(z.object({ invoiceId: z.string().min(1).max(100), xeroInvoiceId: z.string().min(1).max(100) }))
+  .min(1, "Tick at least one match.")
+  .max(500);
+
+export async function confirmInvoiceLinksAction(pairs: Array<{ invoiceId: string; xeroInvoiceId: string }>): Promise<{ ok: boolean; message: string }> {
+  try {
+    const actor = await requireAdmin();
+    const parsed = linkPairsSchema.safeParse(pairs);
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Tick at least one match." };
+    const result = await XeroInvoices.confirmInvoiceLinks(parsed.data);
+    const { ip } = await actorContext();
+    await writeAudit({ userId: actor.id, action: "UPDATE", resource: "invoice.xero.linkExisting", after: { requested: parsed.data.length, ...result }, ip });
+    revalidatePath("/settings/integrations/link-invoices");
+    revalidatePath("/invoices");
+    const skipped = result.skipped.length ? ` ${result.skipped.length} skipped: ${result.skipped.slice(0, 3).map((s) => `${s.invoiceNumber} (${s.message})`).join(", ")}.` : "";
+    return { ok: result.skipped.length === 0, message: `Linked ${result.linked} invoice${result.linked === 1 ? "" : "s"}${result.contactsLinked ? ` and ${result.contactsLinked} customer contact${result.contactsLinked === 1 ? "" : "s"}` : ""}.${skipped}` };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    return { ok: false, message: describeXeroError(err) };
   }
 }

@@ -151,6 +151,28 @@ buttons or chips on invoices, manual payment recording works, and the
   similar ones, stop and ask (pick one or "Create new in Xero"); a new
   contact is only created when Xero has nothing similar. The customer page
   shows the linked contact with Change / Unlink.
+- **Sending invoices:** an ACCREC invoice with the CRM's own number, the
+  PO as Reference, issue/due dates, one line per CRM line (account by
+  labour/materials, the mapped tax rate) and the deposit deduction as a
+  negative line, as Draft or Approved per the mapping. CIS is never a
+  line -- the invoice goes at full value and the deduction is recorded
+  when payment comes back. Triggers: automatically on customer send
+  (default), the Send to Xero button on the invoice page, or "Send
+  selected to Xero" on the invoices list. Never sent twice: a linked
+  invoice is updated or left alone, Xero is searched for the same number
+  before a first create, and every create carries an Idempotency-Key.
+- **After a push:** editing a CRM invoice whose Xero copy is still Draft
+  updates the draft; if it's Approved/Paid, the invoice page warns
+  "Changed in the CRM after it was approved in Xero" with Open in Xero.
+  Voiding in the CRM deletes a Xero Draft, or asks the owner to void an
+  approved one in Xero.
+- **Link existing Xero invoices** (Settings -> Integrations, run once):
+  matches unlinked CRM invoices to Xero invoices by number and contact,
+  shows them for confirmation (only confident ones pre-ticked), and only
+  sends unmatched old invoices if selected.
+- **Xero's own CIS settings:** if the organisation uses Xero's UK CIS
+  features, the contractor contacts and organisation CIS settings are set
+  up in Xero by the owner/accountant -- this app doesn't change them.
 - **Plan:** Xero's free developer Starter plan (up to 5 connections) is
   enough for one business connecting its own organisation.
 
