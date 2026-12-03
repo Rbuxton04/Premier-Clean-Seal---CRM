@@ -93,7 +93,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               variant="destructive"
               icon={<Trash2 className="h-3.5 w-3.5" />}
               confirmMessage={`Are you sure you want to void/delete invoice ${invoice.invoiceNumber}? It will be hidden but can be restored by an admin.`}
-              action={() => deleteInvoiceAction(invoice.id)}
+              action={deleteInvoiceAction.bind(null, invoice.id)}
               redirectTo="/invoices"
             />
           )}
