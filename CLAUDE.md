@@ -205,6 +205,10 @@ commit's own seed script depends on.
   grep it for violations before committing with `git commit -F <file>`.
 - Never push to `origin` without explicit user confirmation, even after
   a prior push was approved — each push is its own authorization.
+  When the user says "push", push the work **to `main`** (merging the
+  working branch in), not just to a feature branch -- Render auto-deploys
+  `main`, and the owner has chosen to deploy straight from "push" rather
+  than via a pull request. Still never push without that word.
 - Large features are built and committed in named, numbered sections
   (e.g. "Phase 2A, section 3: PO / order numbers") with their own
   migration, verification, and commit — not as one giant commit — so
