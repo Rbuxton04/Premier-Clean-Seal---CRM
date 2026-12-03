@@ -4,6 +4,7 @@ import { ORG_ID } from "@/lib/settings";
 import { formatGBP } from "@/lib/utils";
 import { daysUntil } from "@/services/certification.service";
 import { getOverdueChaserSummary } from "@/services/chaser.service";
+import { getXeroSyncHealth } from "@/services/xero-sync.service";
 
 // Reusable server-side aggregation for the dashboard "Alerts & Updates" box.
 // A handful of targeted queries (no N+1) -- certifications, overdue
@@ -159,18 +160,51 @@ async function overdueChaserSummaryAlert(sector?: Sector): Promise<AlertItem[]> 
   }];
 }
 
+/**
+ * Phase 2B, section 5 -- nothing at all unless Xero is connected. A failing
+ * sync is red and leads the list (chasers are skipping Xero-linked invoices
+ * until it's fixed); invoices whose Xero payments need a look are amber.
+ */
+async function xeroSyncAlerts(): Promise<AlertItem[]> {
+  const health = await getXeroSyncHealth().catch(() => null);
+  if (!health?.linked) return [];
+  const out: AlertItem[] = [];
+  if (health.failing) {
+    out.push({
+      id: "xero-sync-failing",
+      severity: "red",
+      category: "invoice",
+      message: `Xero sync failing: ${health.lastError ?? "unknown error"} Chasers are skipping Xero-linked invoices until it works again.`,
+      href: "/settings/integrations",
+      urgencyDays: 0,
+    });
+  }
+  if (health.flaggedCount > 0) {
+    out.push({
+      id: "xero-payment-flags",
+      severity: "amber",
+      category: "invoice",
+      message: `${health.flaggedCount} invoice${health.flaggedCount === 1 ? "" : "s"} need a check after the Xero payment sync (CIS / short payment or voided in Xero)`,
+      href: "/invoices?xero=flagged",
+      urgencyDays: 0,
+    });
+  }
+  return out;
+}
+
 export async function getAlerts(sector?: Sector): Promise<AlertItem[]> {
   const now = new Date();
   // Certifications are staff CSCS/DBS records, not sector work -- never
   // filtered, per the brief's "Certifications... are not filtered".
-  const [certs, invoices, quotes, jobs, chaserSummary] = await Promise.all([
+  const [certs, invoices, quotes, jobs, chaserSummary, xero] = await Promise.all([
     certificationAlerts(now),
     overdueInvoiceAlerts(now, sector),
     staleQuoteAlerts(now, sector),
     uninvoicedJobAlerts(sector),
     overdueChaserSummaryAlert(sector),
+    xeroSyncAlerts(),
   ]);
 
   const primary = [...certs, ...invoices].sort((a, b) => a.urgencyDays - b.urgencyDays);
-  return [...chaserSummary, ...primary, ...quotes, ...jobs];
+  return [...xero, ...chaserSummary, ...primary, ...quotes, ...jobs];
 }

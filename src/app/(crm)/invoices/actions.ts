@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
 import * as XeroInvoices from "@/services/xero-invoice.service";
+import * as XeroSync from "@/services/xero-sync.service";
 import { z } from "zod";
 import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
@@ -69,7 +70,11 @@ export async function bulkMarkInvoicesPaidAction(_prev: BulkMarkPaidState, formD
     });
     if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
 
-    const result = await InvoiceService.bulkMarkInvoicesPaid(parsed.data.invoiceIds, parsed.data.paidOn, parsed.data.method, user.id);
+    // Phase 2B, section 5 -- Xero-linked invoices take their payments from Xero; never mark them paid by hand.
+    const fromXero = await XeroSync.filterXeroPaymentInvoices(parsed.data.invoiceIds);
+    const markable = parsed.data.invoiceIds.filter((id) => !fromXero.has(id));
+    if (markable.length === 0) return { ok: false, message: "The selected invoices are linked to Xero -- record their payments in Xero, then sync." };
+    const result = await InvoiceService.bulkMarkInvoicesPaid(markable, parsed.data.paidOn, parsed.data.method, user.id);
     const { userId, ip } = await actorContext();
     await writeAudit({
       userId, action: "CREATE", resource: "invoice.payment.bulk", resourceId: null,
@@ -80,7 +85,8 @@ export async function bulkMarkInvoicesPaidAction(_prev: BulkMarkPaidState, formD
     revalidatePath("/dashboard");
 
     const skippedNote = result.skipped.length > 0 ? ` (${result.skipped.length} already paid, skipped)` : "";
-    return { ok: true, message: `Marked ${result.marked} invoice${result.marked === 1 ? "" : "s"} as paid${skippedNote}` };
+    const xeroNote = fromXero.size > 0 ? ` (${fromXero.size} linked to Xero, skipped -- their payments come from Xero)` : "";
+    return { ok: true, message: `Marked ${result.marked} invoice${result.marked === 1 ? "" : "s"} as paid${skippedNote}${xeroNote}` };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;

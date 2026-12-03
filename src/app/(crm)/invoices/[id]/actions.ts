@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
 import * as ChaserService from "@/services/chaser.service";
 import * as XeroInvoices from "@/services/xero-invoice.service";
+import * as XeroSync from "@/services/xero-sync.service";
 import type { XeroPushOutcome } from "@/services/xero-invoice.service";
 import { recordPaymentSchema, markPaidSchema, lineItemSchema, unlockInvoiceSchema } from "@/validators/invoice-payment";
 import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
@@ -15,6 +16,8 @@ export type RecordPaymentState = { ok: boolean; message: string } | null;
 export async function recordPaymentAction(invoiceId: string, _prev: RecordPaymentState, formData: FormData): Promise<RecordPaymentState> {
   try {
     const user = await requirePermission("invoices", "update");
+    // Phase 2B, section 5 -- a Xero-linked invoice takes its payments from Xero.
+    if (await XeroSync.paymentsComeFromXero(invoiceId)) return { ok: false, message: XeroSync.PAYMENTS_FROM_XERO_MESSAGE };
     const parsed = recordPaymentSchema.safeParse({
       amount: formData.get("amount"),
       cisDeducted: formData.get("cisDeducted") || 0,
@@ -62,6 +65,9 @@ export async function recordPaymentAction(invoiceId: string, _prev: RecordPaymen
 export async function undoPaymentAction(invoiceId: string, paymentId: string): Promise<RecordActionResult> {
   try {
     await requirePermission("invoices", "update");
+    if (await XeroSync.isXeroOwnedPayment(paymentId)) {
+      return { ok: false, message: "This payment came from Xero -- delete or change it in Xero, then press Sync now." };
+    }
     await InvoiceService.undoPayment(paymentId);
     const { userId, ip } = await actorContext();
     await writeAudit({ userId, action: "DELETE", resource: "invoice.payment", resourceId: paymentId, ip });
@@ -80,6 +86,7 @@ export type MarkPaidState = { ok: boolean; message: string } | null;
 export async function markInvoicePaidAction(invoiceId: string, _prev: MarkPaidState, formData: FormData): Promise<MarkPaidState> {
   try {
     const user = await requirePermission("invoices", "update");
+    if (await XeroSync.paymentsComeFromXero(invoiceId)) return { ok: false, message: XeroSync.PAYMENTS_FROM_XERO_MESSAGE };
     const parsed = markPaidSchema.safeParse({ paidOn: formData.get("paidOn"), method: formData.get("method") });
     if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
 
@@ -396,6 +403,29 @@ export async function unlinkFromXeroAction(invoiceId: string): Promise<RecordAct
     revalidatePath(`/invoices/${invoiceId}`);
     revalidatePath("/invoices");
     return { ok: true, message: "Unlinked from Xero" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export type SyncFromXeroResult = { ok: boolean; message: string };
+
+/** Phase 2B, section 5 -- "Sync now" on a linked invoice: re-reads its payments from Xero. */
+export async function syncInvoiceFromXeroAction(invoiceId: string): Promise<SyncFromXeroResult> {
+  try {
+    await requirePermission("invoices", "update");
+    const r = await XeroSync.syncInvoiceFromXero(invoiceId);
+    if (!r.ok) return { ok: false, message: r.message };
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "invoice.xero.sync", resourceId: invoiceId, after: { added: r.added, removed: r.removed, flagged: r.flagged }, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    revalidatePath("/invoices");
+    revalidatePath("/dashboard");
+    const changes = r.added || r.removed
+      ? `${r.added} payment${r.added === 1 ? "" : "s"} added, ${r.removed} removed.`
+      : "No payment changes.";
+    return { ok: true, message: `Synced with Xero. ${changes}${r.flagged ? " Needs a check -- see the note above." : ""}` };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;

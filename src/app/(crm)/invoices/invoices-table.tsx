@@ -142,7 +142,7 @@ export function InvoicesTable({ invoices, isAdmin, xeroOn = false }: { invoices:
               </TableCell>
               {xeroOn && (
                 <TableCell>
-                  <XeroStatusChip xeroInvoiceId={inv.xeroInvoiceId} xeroStatus={inv.xeroStatus} xeroSyncError={inv.xeroSyncError} />
+                  <XeroStatusChip xeroInvoiceId={inv.xeroInvoiceId} xeroStatus={inv.xeroStatus} xeroSyncError={inv.xeroSyncError} xeroPaymentFlag={inv.xeroPaymentFlag} />
                 </TableCell>
               )}
               <TableCell>

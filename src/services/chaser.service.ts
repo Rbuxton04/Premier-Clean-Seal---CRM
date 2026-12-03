@@ -6,6 +6,7 @@ import { formatGBP } from "@/lib/utils";
 import { isEmailConfigured, sendMarketingEmail } from "@/lib/messaging/email";
 import { nextChaserStepToSend, renderChaserMergeFields, type ChaserStep } from "@/lib/chaser-math";
 import { getSectorDefault } from "@/services/sector-defaults.service";
+import { getXeroSyncHealth } from "@/services/xero-sync.service";
 
 // Phase 2A, section 5 -- the cron-triggered run (and "Chase now") both go
 // through runDueChasers/sendChaserStep below. Off by default: a sector's
@@ -36,6 +37,7 @@ type EligibleInvoice = {
   poNumber: string | null;
   viewToken: string | null;
   customerId: string;
+  xeroInvoiceId: string | null;
   customer: { name: string; email: string | null; doNotChase: boolean };
   reminders: Array<{ step: number; sentAt: Date | null }>;
 };
@@ -52,6 +54,7 @@ async function loadEligibleInvoices(): Promise<EligibleInvoice[]> {
     },
     select: {
       id: true, invoiceNumber: true, amount: true, dueDate: true, sector: true, poNumber: true, viewToken: true, customerId: true,
+      xeroInvoiceId: true,
       customer: { select: { name: true, email: true, doNotChase: true } },
       reminders: { select: { step: true, sentAt: true } },
     },
@@ -63,7 +66,12 @@ export type ChaserRunResult = { sent: number; skipped: number; errors: number };
 
 export async function runDueChasers(): Promise<ChaserRunResult> {
   const today = new Date();
-  const invoices = await loadEligibleInvoices();
+  // Phase 2B, section 5 -- a Xero-linked invoice's payments come from Xero.
+  // If the last sync failed (or Xero needs reconnecting), its CRM status may
+  // be stale, so it is never chased until a sync succeeds.
+  const xeroHealth = await getXeroSyncHealth().catch(() => null);
+  const skipXeroLinked = xeroHealth ? xeroHealth.linked && xeroHealth.failing : false;
+  const invoices = (await loadEligibleInvoices()).filter((inv) => !(skipXeroLinked && inv.xeroInvoiceId));
   const sectorStepsCache = new Map<string, ChaserStep[] | null>();
 
   let sent = 0;
@@ -167,6 +175,7 @@ export async function previewNextChaserStep(invoiceId: string): Promise<{ step: 
     where: { id: invoiceId },
     select: {
       id: true, invoiceNumber: true, amount: true, dueDate: true, sector: true, poNumber: true, viewToken: true, customerId: true,
+      xeroInvoiceId: true,
       customer: { select: { name: true, email: true, doNotChase: true } },
       reminders: { select: { step: true, sentAt: true } },
     },
@@ -205,6 +214,7 @@ export async function chaseNow(invoiceId: string): Promise<{ ok: boolean; messag
     where: { id: invoiceId },
     select: {
       id: true, invoiceNumber: true, amount: true, dueDate: true, sector: true, poNumber: true, viewToken: true, customerId: true,
+      xeroInvoiceId: true,
       customer: { select: { name: true, email: true, doNotChase: true } },
       reminders: { select: { step: true, sentAt: true } },
     },

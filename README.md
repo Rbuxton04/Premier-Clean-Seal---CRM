@@ -170,6 +170,23 @@ buttons or chips on invoices, manual payment recording works, and the
   matches unlinked CRM invoices to Xero invoices by number and contact,
   shows them for confirmation (only confident ones pre-ticked), and only
   sends unmatched old invoices if selected.
+- **Payments back from Xero:** once an invoice is linked, Xero is the
+  source of truth for its payments (bank reconciliation happens there).
+  The invoice page shows "Payments come from Xero" with Sync now instead
+  of Record payment / Mark paid (both are also refused server-side, and
+  Xero-sourced payments can't be undone here). Payments, applied credit
+  notes, overpayments and prepayments become payment rows with source
+  XERO and the Xero ID (unique, so a re-sync never double counts); a
+  payment deleted in Xero is soft-deleted here; status is re-derived the
+  usual way. CIS: if a CIS invoice is settled in Xero for less than its
+  total and the difference is within GBP 1 of the expected deduction, the
+  difference is recorded as CIS deducted; any other short payment is
+  flagged "Check CIS / short payment". Runs daily from the cron
+  (`/api/cron/xero-sync`, before the chasers), from Sync now on
+  Settings -> Integrations (which also lists the last 20 runs) and on an
+  invoice, and quietly (at most every 5 minutes) when an invoice is
+  opened. If a sync fails, the dashboard shows a red alert and the chasers
+  skip every Xero-linked invoice until a sync succeeds.
 - **Xero's own CIS settings:** if the organisation uses Xero's UK CIS
   features, the contractor contacts and organisation CIS settings are set
   up in Xero by the owner/accountant -- this app doesn't change them.
@@ -185,8 +202,9 @@ The live setup is two Render services; `render.yaml` declares no database:
   `docs/DATABASE_CHANGES.md`), apply pending migrations, seed, build.
 - **`premier-crm-daily-cron`** (cron job, Starter plan — Render has no free
   cron plan) — fires once a day at 08:00 UTC and calls the backup,
-  marketing-reminder and invoice-chasers endpoints every day (the last of
-  these is a no-op until a sector's chasers are switched on in Settings),
+  marketing-reminder, Xero payment sync (skipped until Xero is connected)
+  and invoice-chasers endpoints every day (the last of these is a no-op
+  until a sector's chasers are switched on in Settings),
   plus the weekly insights endpoint on Mondays (`scripts/run-crons.mjs`).
 
 **The database is Supabase Postgres, not a Render database.** `render.yaml`

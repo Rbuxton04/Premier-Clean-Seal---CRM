@@ -31,6 +31,8 @@ export type InvoiceListItem = {
   xeroInvoiceId: string | null;
   xeroStatus: string | null;
   xeroSyncError: string | null;
+  /** Phase 2B, section 5 -- set by the Xero payment sync when the owner should look (CIS / short payment, voided in Xero). */
+  xeroPaymentFlag: string | null;
 };
 
 export type InvoicePaymentItem = {
@@ -88,6 +90,8 @@ export type InvoiceDetail = {
   sentAt: Date | null;
   viewToken: string | null;
   editUnlocked: boolean;
+  /** Phase 2B, section 5 -- see InvoiceListItem.xeroPaymentFlag. */
+  xeroPaymentFlag: string | null;
   pdfUrl: string | null;
   createdAt: Date;
   customer: {
@@ -141,10 +145,12 @@ export type InvoiceListFilters = {
   /** Matched against invoice number, customer name (both contains/insensitive), and amount (exact, if q parses as a plain number). */
   q?: string;
   sector?: Sector;
+  /** Phase 2B, section 5 -- only invoices the Xero payment sync flagged. */
+  xeroFlagged?: boolean;
 };
 
 export async function listInvoices(filters: InvoiceListFilters = {}): Promise<InvoiceListItem[]> {
-  const { from, to, customerId, status, q, sector } = filters;
+  const { from, to, customerId, status, q, sector, xeroFlagged } = filters;
   const now = new Date();
   const trimmedQ = q?.trim();
   // Decimal columns can't be substring-matched by Prisma without raw SQL, so
@@ -160,6 +166,7 @@ export async function listInvoices(filters: InvoiceListFilters = {}): Promise<In
   if (from || to) conditions.push({ createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } });
   if (customerId) conditions.push({ customerId });
   if (sector) conditions.push({ sector });
+  if (xeroFlagged) conditions.push({ xeroPaymentFlag: { not: null } });
   if (status === "OVERDUE") {
     // Same "overdue" definition as the Finance area (finance.service.ts):
     // explicitly OVERDUE, or unpaid/partially-paid and past its due date --

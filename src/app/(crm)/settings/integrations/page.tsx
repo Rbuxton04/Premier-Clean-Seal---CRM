@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Link2, Unplug } from "lucide-react";
+import { ArrowLeft, Link2, RefreshCw, Unplug } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { hasRole } from "@/lib/permissions";
 import { appUrl } from "@/lib/url";
@@ -13,7 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { RecordActionButton } from "@/components/record-action-button";
-import { disconnectXeroAction } from "./actions";
+import { disconnectXeroAction, syncXeroNowAction } from "./actions";
+import { listRecentXeroSyncs } from "@/services/xero-sync.service";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { ChooseTenantForm } from "./choose-tenant-form";
 import { xeroCallbackMessages } from "./xero-messages";
 import { XeroMappingForm } from "./mapping-form";
@@ -132,6 +134,15 @@ function ConnectionCard({ status, redirectUri }: { status: XeroStatus; redirectU
               <a href="/api/xero/connect"><Link2 className="h-3.5 w-3.5" /> Reconnect Xero</a>
             </Button>
           )}
+          {status.state === "connected" && (
+            <RecordActionButton
+              label="Sync now"
+              pendingLabel="Syncing…"
+              variant="outline"
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              action={syncXeroNowAction}
+            />
+          )}
           <RecordActionButton
             label="Disconnect"
             pendingLabel="Disconnecting…"
@@ -176,6 +187,56 @@ async function MappingCard() {
   );
 }
 
+/** Section 5 -- the last 20 payment-sync runs (cron and Sync now). */
+async function SyncHistoryCard() {
+  const runs = await listRecentXeroSyncs(20);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Payment sync history</CardTitle>
+        <CardDescription>
+          Payments on Xero-linked invoices come from Xero: synced daily (before overdue reminders go out), with Sync now, and when an invoice is opened.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {runs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No syncs yet.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Started</TableHead>
+                <TableHead>Trigger</TableHead>
+                <TableHead>Result</TableHead>
+                <TableHead className="text-right">Checked</TableHead>
+                <TableHead className="text-right">Added</TableHead>
+                <TableHead className="text-right">Removed</TableHead>
+                <TableHead className="text-right">To check</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {runs.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="whitespace-nowrap">{fmt(r.startedAt)}</TableCell>
+                  <TableCell>{r.trigger === "CRON" ? "Daily" : "Sync now"}</TableCell>
+                  <TableCell>
+                    {!r.finishedAt ? <Badge variant="outline">Running / stopped</Badge> : r.ok ? <Badge variant="success">OK</Badge> : <Badge variant="danger" title={r.error ?? undefined}>Failed</Badge>}
+                    {r.error && <p className="mt-1 max-w-xs text-xs text-destructive">{r.error}</p>}
+                  </TableCell>
+                  <TableCell className="text-right">{r.invoicesChecked}</TableCell>
+                  <TableCell className="text-right">{r.paymentsAdded}</TableCell>
+                  <TableCell className="text-right">{r.paymentsRemoved}</TableCell>
+                  <TableCell className="text-right">{r.invoicesFlagged}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Phase 2B -- Settings -> Integrations. Admin only. */
 export default async function IntegrationsPage({ searchParams }: { searchParams: { xero?: string } }) {
   const user = await getCurrentUser();
@@ -202,6 +263,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <div className="max-w-3xl space-y-6">
         <ConnectionCard status={status} redirectUri={redirectUri} />
         {status.state === "connected" && <MappingCard />}
+        {(status.state === "connected" || status.state === "needs-reconnect") && <SyncHistoryCard />}
         {status.state === "connected" && (
           <Card>
             <CardHeader>

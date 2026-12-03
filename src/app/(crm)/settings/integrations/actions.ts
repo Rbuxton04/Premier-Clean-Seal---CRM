@@ -9,6 +9,7 @@ import * as XeroSettings from "@/services/xero-settings.service";
 import { xeroSettingsSchema } from "@/validators/xero";
 import * as XeroInvoices from "@/services/xero-invoice.service";
 import { describeXeroError } from "@/services/xero-api.service";
+import * as XeroSync from "@/services/xero-sync.service";
 import type { RecordActionResult } from "@/components/record-action-button";
 
 // Phase 2B, section 1 -- Settings -> Integrations -> Xero. Admin only,
@@ -113,5 +114,30 @@ export async function confirmInvoiceLinksAction(pairs: Array<{ invoiceId: string
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     return { ok: false, message: describeXeroError(err) };
+  }
+}
+
+/** Phase 2B, section 5 -- the settings card's "Sync now": a full payment sync of every linked invoice. */
+export async function syncXeroNowAction(): Promise<RecordActionResult> {
+  try {
+    const actor = await requireAdmin();
+    const r = await XeroSync.runXeroSync("MANUAL");
+    const { ip } = await actorContext();
+    await writeAudit({
+      userId: actor.id, action: "RUN", resource: "xero.sync",
+      after: { ok: r.ok, skipped: r.skipped, invoicesChecked: r.invoicesChecked, paymentsAdded: r.paymentsAdded, paymentsRemoved: r.paymentsRemoved, invoicesFlagged: r.invoicesFlagged }, ip,
+    });
+    revalidatePath("/settings/integrations");
+    revalidatePath("/invoices");
+    revalidatePath("/dashboard");
+    if (r.skipped) return { ok: false, message: "Xero isn't connected." };
+    if (!r.ok) return { ok: false, message: `Sync failed: ${r.error ?? "unknown error"}` };
+    return {
+      ok: true,
+      message: `Synced: ${r.invoicesChecked} changed invoice${r.invoicesChecked === 1 ? "" : "s"} checked, ${r.paymentsAdded} payment${r.paymentsAdded === 1 ? "" : "s"} added, ${r.paymentsRemoved} removed${r.invoicesFlagged ? `, ${r.invoicesFlagged} to check` : ""}`,
+    };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
   }
 }

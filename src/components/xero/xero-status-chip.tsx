@@ -12,16 +12,18 @@ const labels: Record<string, { text: string; variant: "success" | "warning" | "d
   DELETED: { text: "Xero: deleted", variant: "outline" },
 };
 
-export function XeroStatusChip({ xeroInvoiceId, xeroStatus, xeroSyncError }: { xeroInvoiceId: string | null; xeroStatus: string | null; xeroSyncError: string | null }) {
+export function XeroStatusChip({ xeroInvoiceId, xeroStatus, xeroSyncError, xeroPaymentFlag = null }: { xeroInvoiceId: string | null; xeroStatus: string | null; xeroSyncError: string | null; xeroPaymentFlag?: string | null }) {
   if (!xeroInvoiceId) {
     return xeroSyncError
       ? <Badge variant="warning" title={xeroSyncError}>Xero: needs attention</Badge>
       : <Badge variant="outline" className="text-muted-foreground">Not in Xero</Badge>;
   }
   const l = labels[xeroStatus ?? ""] ?? { text: `Xero: ${(xeroStatus ?? "linked").toLowerCase()}`, variant: "outline" as const };
+  const attention = [xeroSyncError, xeroPaymentFlag].filter(Boolean).join(" ");
   return (
-    <Badge variant={xeroSyncError ? "warning" : l.variant} title={xeroSyncError ?? undefined}>
-      {l.text}{xeroSyncError ? " (!)" : ""}
+    <Badge variant={attention ? "warning" : l.variant} title={attention || undefined}>
+      {l.text}{attention ? " (!)" : ""}
+      {attention && <span className="sr-only"> -- needs attention: {attention}</span>}
     </Badge>
   );
 }

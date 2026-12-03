@@ -253,3 +253,14 @@ history; no git tags mark milestones):
   per-customer payment terms (plain days or end-of-month) and
   off-by-default automated overdue-invoice chasers with editable
   per-sector email steps.
+- **Phase 2B (Xero sync, optional)**: `XeroConnection` (AES-256-GCM
+  encrypted tokens, refreshed under a row lock, never backed up), account/
+  tax mapping (`XeroSettings`), contact matching (`Customer.xeroContactId`),
+  idempotent invoice push (`Invoice.xeroInvoiceId` etc.), and payments
+  back from Xero (`InvoicePayment.xeroPaymentId`, source XERO; CIS
+  shortfall within GBP 1 recorded as `cisDeducted`, else flagged) via the
+  `xero-sync` cron (runs before `invoice-chasers`; chasers skip linked
+  invoices while sync is failing) and `XeroSyncLog`. Everything is gated
+  by `isXeroLinked()` -- with no `XERO_*` env vars the app behaves as
+  after Phase 2A. Code in `src/lib/xero/*` (pure, with `check-xero-*.mjs`)
+  and `src/services/xero-*.service.ts`.

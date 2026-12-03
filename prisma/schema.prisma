@@ -95,6 +95,7 @@ model Organisation {
   sectorDefaults          SectorDefaults[]
   xeroConnections         XeroConnection[]
   xeroSettings            XeroSettings?
+  xeroSyncLogs            XeroSyncLog[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -914,6 +915,10 @@ model Invoice {
   xeroSyncedAt   DateTime?
   xeroSyncError  String?
   xeroPushedHash String?
+  // Section 5 -- set by the payment sync when something needs the owner's
+  // eye ("Check CIS / short payment", or hand-recorded payments alongside
+  // Xero ones); cleared by the next sync that finds it resolved.
+  xeroPaymentFlag String?
   pdfUrl         String?
   createdAt      DateTime      @default(now())
   // Soft delete ("void") — mirrors Customer.deletedAt / Job.deletedAt.
@@ -988,6 +993,13 @@ model InvoicePayment {
   method      PaymentMethod
   reference   String?
   source      PaymentSource @default(MANUAL)
+  // Phase 2B, section 5 -- for source XERO only: which Xero record this row
+  // mirrors, unique when present so a re-sync can never count the same
+  // money twice. A Xero PaymentID as-is; other kinds are prefixed:
+  // "cn:<CreditNoteID>", "op:<OverpaymentID>", "pp:<PrepaymentID>", and
+  // "cis:<InvoiceID>" for a CIS deduction inferred from a settled-short
+  // CIS invoice. Null for every MANUAL payment.
+  xeroPaymentId String?     @unique
   // Plain scalar (no relation) -- same convention as Job.deletedById.
   createdById String?
   createdAt   DateTime      @default(now())
@@ -1783,4 +1795,31 @@ model XeroSettings {
   updatedById          String? // plain scalar (no relation)
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
+}
+
+// Section 5 -- one row per full payment sync (the 08:00 cron, or Sync now
+// on the settings card). The settings card shows the last 20; the chasers
+// and the dashboard read the newest one to decide whether today's sync
+// can be trusted. Single-invoice refreshes (opening an invoice page) are
+// not logged here -- they record on the invoice itself (xeroSyncedAt).
+enum XeroSyncTrigger {
+  CRON
+  MANUAL
+}
+
+model XeroSyncLog {
+  id              String          @id @default(cuid())
+  organisationId  String
+  organisation    Organisation    @relation(fields: [organisationId], references: [id])
+  trigger         XeroSyncTrigger
+  startedAt       DateTime        @default(now())
+  finishedAt      DateTime?
+  ok              Boolean         @default(false)
+  invoicesChecked Int             @default(0)
+  paymentsAdded   Int             @default(0)
+  paymentsRemoved Int             @default(0)
+  invoicesFlagged Int             @default(0)
+  error           String?
+
+  @@index([organisationId, startedAt])
 }

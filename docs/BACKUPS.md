@@ -67,6 +67,8 @@ backup you can trust.
    **with the two token columns deliberately left out**, see below),
    `xeroSettings` (Phase 2B, section 2 -- one row per organisation: the
    Xero account/tax-rate mapping and send options; no secrets),
+   `xeroSyncLogs` (Phase 2B, section 5 -- one row per payment-sync run:
+   when, cron or Sync now, OK/failed, counts and the error text),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -79,8 +81,8 @@ backup you can trust.
    those -- restore any of the three any time
    after `organisations`. `invoicePayments`, `invoiceLineItems` and
    `invoiceReminders` all reference `invoices` -- restore each after that.
-   `xeroConnections` and `xeroSettings` reference only `organisations` --
-   restore either any time after that.
+   `xeroConnections`, `xeroSettings` and `xeroSyncLogs` reference only
+   `organisations` -- restore any of them any time after that.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real
