@@ -108,6 +108,7 @@ model Organisation {
   staffAbsences           StaffAbsence[]
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
+  JobBooking              JobBooking[]
 }
 
 enum Role {
@@ -159,6 +160,7 @@ model User {
   // user holding TECHNICIAN; only active operatives count.
   isOperative Boolean        @default(false)
   absences    StaffAbsence[]
+  JobBooking  JobBooking[]
 }
 
 model Permission {
@@ -673,6 +675,7 @@ model Job {
   timeline    TimelineEvent[]
   roomVisits  RoomVisit[]
   takeoffs    Takeoff[]
+  bookings    JobBooking[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -711,6 +714,32 @@ model StaffAbsence {
 
   @@index([organisationId, startDate])
   @@index([userId])
+}
+
+// Phase 3, section 2 -- one row = one operative (or one "to be confirmed"
+// slot, userId null) booked on one date for one job. The source of truth
+// for who works when; Job.scheduledStart/scheduledEnd/technicianId are
+// derived from these (see Job). "No duplicate operative on the same job and
+// date" is enforced in booking.service.ts, since a unique index would still
+// allow several null (TBC) rows. startTime/endTime are optional "HH:MM"
+// UK wall-clock times. Removing a booking deletes the row (it's a plan,
+// not a record -- days actually worked are JobLabour).
+model JobBooking {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  jobId          String
+  job            Job          @relation(fields: [jobId], references: [id])
+  date           DateTime     @db.Date
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id])
+  startTime      String?
+  endTime        String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organisationId, date])
+  @@index([jobId])
+  @@index([userId, date])
 }
 
 // GOV.UK's official bank holiday list (https://www.gov.uk/bank-holidays.json),

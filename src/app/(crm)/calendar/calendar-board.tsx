@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   DragOverlay,
@@ -13,129 +14,191 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import Link from "next/link";
-import { CloudRain } from "lucide-react";
+import { CloudRain, Copy, MoreHorizontal, MoveRight } from "lucide-react";
 import { jobStatusBlockClass } from "@/validators/job";
-import type { CalendarJobItem, TechnicianOption } from "@/services/job.service";
+import type { CalendarBookingItem, CalendarUnscheduledJob, CalendarWeek } from "@/services/booking.service";
 import { isRainLikely, type CalendarWeather, type DailyForecast } from "@/services/weather.service";
 import { weatherIcon } from "@/lib/weather-icons";
-import { scheduleJobAction } from "../jobs/actions";
-import { sectorBlockClass, sectorShortLabels } from "@/lib/sector";
+import { initials } from "@/lib/crew-booking";
+import { addBookingAction, moveBookingAction, removeBookingAction, shiftJobAction, type BookingActionResult } from "../jobs/booking-actions";
+import { sectorBlockClass, sectorShortLabels, type Sector } from "@/lib/sector";
+
+// Phase 3, section 2 -- one card per operative-day (JobBooking). Drag
+// moves that one operative-day; Alt/Option-drag copies it; the card menu
+// (also the touch route) offers copy / move by tapping a cell, moving the
+// whole job by N working days, and removing the day. TBC bookings sit in
+// the "To be confirmed" row. Everything warns but never blocks.
 
 type ColourMode = "status" | "sector";
 const COLOUR_MODE_STORAGE_KEY = "pcs_calendar_colour_mode";
+const TBC = "__tbc";
 
-function dateKey(d: Date | string) {
-  return new Date(d).toISOString().slice(0, 10);
+type PickMode = { bookingId: string; mode: "copy" | "move"; label: string } | null;
+
+function blockClassFor(job: { status: string; sector: Sector }, colourMode: ColourMode) {
+  return colourMode === "sector" ? sectorBlockClass[job.sector] : jobStatusBlockClass[job.status as keyof typeof jobStatusBlockClass] ?? "";
 }
-function sameDay(a: Date | string, b: Date) {
-  return dateKey(a) === dateKey(b);
+
+function dayHeading(d: string) {
+  return new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
-function JobBlock({ job, forecast, compact, colourMode = "status" }: { job: CalendarJobItem; forecast?: DailyForecast; compact?: boolean; colourMode?: ColourMode }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: job.id });
-  const style = transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`, zIndex: 50, position: "relative" as const } : undefined;
-  const rainy = isRainLikely(forecast);
-  const blockClass = colourMode === "sector" ? sectorBlockClass[job.sector] : jobStatusBlockClass[job.status as keyof typeof jobStatusBlockClass] ?? "";
-
+function RainNote({ forecast, isExternal }: { forecast?: DailyForecast; isExternal: boolean | null }) {
+  if (!isRainLikely(forecast)) return null;
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes} className={isDragging ? "opacity-40" : ""}>
-      <Link
-        href={`/jobs/${job.id}`}
-        className={`block cursor-grab rounded-md border px-2 py-1.5 text-xs shadow-sm active:cursor-grabbing ${blockClass}`}
-      >
+    <p
+      className={`mt-1 flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium ${
+        isExternal ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200" : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+      }`}
+    >
+      <CloudRain className="h-3 w-3 shrink-0" />
+      {isExternal ? "Rain forecast — external job at risk" : "Rain likely"}
+    </p>
+  );
+}
+
+function BookingCard({
+  booking,
+  forecast,
+  colourMode,
+  onMenu,
+  overlay,
+  readOnly,
+}: {
+  booking: CalendarBookingItem;
+  forecast?: DailyForecast;
+  colourMode: ColourMode;
+  onMenu?: (b: CalendarBookingItem) => void;
+  overlay?: boolean;
+  readOnly?: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `bk:${booking.id}`, disabled: overlay || readOnly });
+  const job = booking.job;
+  const others = booking.crew.filter((c) => c.id !== booking.userId);
+  return (
+    <div ref={overlay ? undefined : setNodeRef} {...(overlay ? {} : listeners)} {...(overlay ? {} : attributes)} className={isDragging ? "opacity-40" : ""}>
+      <div className={`relative rounded-md border px-2 py-1.5 text-xs shadow-sm ${blockClassFor(job, colourMode)}`}>
         <div className="flex items-start justify-between gap-1">
-          <p className="font-medium">
+          <Link href={`/jobs/${job.id}`} className="cursor-grab font-medium hover:underline active:cursor-grabbing">
             {colourMode === "sector" && <span className="mr-1 opacity-70">{sectorShortLabels[job.sector]}</span>}
             {job.jobNumber}
-          </p>
-          {forecast && (
-            <span className="shrink-0 text-[10px] opacity-80" title={`${Math.round(forecast.temperatureMaxC)}°C max`}>
-              {weatherIcon(forecast.weatherCode)} {Math.round(forecast.temperatureMaxC)}°
-            </span>
-          )}
+          </Link>
+          <span className="flex shrink-0 items-center gap-1">
+            {forecast && (
+              <span className="text-[10px] opacity-80" title={`${Math.round(forecast.temperatureMaxC)}°C max`}>
+                {weatherIcon(forecast.weatherCode)} {Math.round(forecast.temperatureMaxC)}°
+              </span>
+            )}
+            {onMenu && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onMenu(booking)}
+                className="rounded p-0.5 hover:bg-black/10 [@media(pointer:coarse)]:p-1.5"
+                aria-label={`Options for ${job.jobNumber} on ${dayHeading(booking.date)}`}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </span>
         </div>
         <p className="truncate">{job.customer.name}</p>
-        {!compact && job.scheduledStart && job.scheduledEnd && (
-          <p className="text-[10px] opacity-80">
-            {new Date(job.scheduledStart).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}–
-            {new Date(job.scheduledEnd).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+        <p className="text-[10px] opacity-80">
+          {booking.of > 1 ? `Day ${booking.day} of ${booking.of}` : "1 day"}
+          {booking.startTime ? ` · ${booking.startTime}${booking.endTime ? `–${booking.endTime}` : ""}` : ""}
+        </p>
+        {others.length > 0 && (
+          <p className="truncate text-[10px] opacity-80" title={`With ${others.map((o) => o.name).join(", ")}`}>
+            With {others.map((o) => initials(o.name)).join(" ")}
           </p>
         )}
         {job.property && <p className="truncate text-[10px] opacity-80">{job.property.postcode}</p>}
-        {rainy && (
-          <p
-            className={`mt-1 flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium ${
-              job.isExternal
-                ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
-            }`}
-          >
-            <CloudRain className="h-3 w-3 shrink-0" />
-            {job.isExternal ? "Rain forecast — external job at risk" : "Rain likely"}
-          </p>
-        )}
+        <RainNote forecast={forecast} isExternal={job.isExternal} />
+      </div>
+    </div>
+  );
+}
+
+function TrayJob({ job, colourMode, overlay, readOnly }: { job: CalendarUnscheduledJob; colourMode: ColourMode; overlay?: boolean; readOnly?: boolean }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `job:${job.id}`, disabled: overlay || readOnly });
+  return (
+    <div ref={overlay ? undefined : setNodeRef} {...(overlay ? {} : listeners)} {...(overlay ? {} : attributes)} className={isDragging ? "opacity-40" : ""}>
+      <Link href={`/jobs/${job.id}`} className={`block cursor-grab rounded-md border px-2 py-1.5 text-xs shadow-sm active:cursor-grabbing ${blockClassFor(job, colourMode)}`}>
+        <p className="font-medium">
+          {colourMode === "sector" && <span className="mr-1 opacity-70">{sectorShortLabels[job.sector]}</span>}
+          {job.jobNumber}
+        </p>
+        <p className="truncate">{job.customer.name}</p>
+        {job.property && <p className="truncate text-[10px] opacity-80">{job.property.postcode}</p>}
       </Link>
     </div>
   );
 }
 
 function Cell({
-  technicianId,
+  rowId,
   date,
-  jobs,
-  jobForecastByJobId,
-  colourMode,
+  shade,
+  label,
+  pickMode,
+  onPick,
+  children,
 }: {
-  technicianId: string;
-  date: Date;
-  jobs: CalendarJobItem[];
-  jobForecastByJobId: Record<string, DailyForecast>;
-  colourMode: ColourMode;
+  rowId: string;
+  date: string;
+  shade: boolean;
+  label: string | null;
+  pickMode: PickMode;
+  onPick: (rowId: string, date: string) => void;
+  children: React.ReactNode;
 }) {
-  const id = `cell:${technicianId}:${dateKey(date)}`;
-  const { setNodeRef, isOver } = useDroppable({ id });
+  const { setNodeRef, isOver } = useDroppable({ id: `cell:${rowId}:${date}` });
   return (
-    <div ref={setNodeRef} className={`min-h-[70px] space-y-1 rounded-md border border-dashed p-1.5 ${isOver ? "bg-accent" : ""}`}>
-      {jobs.map((j) => <JobBlock key={j.id} job={j} forecast={jobForecastByJobId[j.id]} colourMode={colourMode} />)}
+    <div
+      ref={setNodeRef}
+      className={`min-h-[70px] space-y-1 rounded-md border border-dashed p-1.5 ${isOver ? "bg-accent" : shade ? "bg-muted/60 [background-image:repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(60,34,99,0.06)_6px,rgba(60,34,99,0.06)_12px)]" : ""}`}
+    >
+      {label && <p className="text-[10px] font-medium text-muted-foreground">{label}</p>}
+      {children}
+      {pickMode && (
+        <button
+          type="button"
+          onClick={() => onPick(rowId, date)}
+          className="w-full rounded border border-brand-plum px-1 py-1 text-[10px] font-medium text-brand-plum hover:bg-brand-plum hover:text-white [@media(pointer:coarse)]:py-2"
+        >
+          {pickMode.mode === "copy" ? "Copy here" : "Move here"}
+        </button>
+      )}
     </div>
   );
 }
 
-function Tray({ jobs, colourMode }: { jobs: CalendarJobItem[]; colourMode: ColourMode }) {
+function Tray({ jobs, colourMode, readOnly }: { jobs: CalendarUnscheduledJob[]; colourMode: ColourMode; readOnly: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: "tray" });
   return (
     <div ref={setNodeRef} className={`min-h-[120px] space-y-2 rounded-lg border p-2 ${isOver ? "bg-accent" : "bg-muted/30"}`}>
       {jobs.length === 0 ? (
         <p className="p-2 text-xs text-muted-foreground">Nothing unscheduled.</p>
       ) : (
-        jobs.map((j) => <JobBlock key={j.id} job={j} compact colourMode={colourMode} />)
+        jobs.map((j) => <TrayJob key={j.id} job={j} colourMode={colourMode} readOnly={readOnly} />)
       )}
+      {!readOnly && <p className="px-1 text-[10px] text-muted-foreground">Drop a day here to remove it from the job.</p>}
     </div>
   );
 }
 
-export function CalendarBoard({
-  days,
-  technicians,
-  scheduled,
-  unscheduled,
-  weather,
-}: {
-  days: Date[];
-  technicians: TechnicianOption[];
-  scheduled: CalendarJobItem[];
-  unscheduled: CalendarJobItem[];
-  weather: CalendarWeather;
-}) {
-  const [jobs, setJobs] = useState<Record<string, CalendarJobItem>>(() =>
-    Object.fromEntries([...scheduled, ...unscheduled].map((j) => [j.id, j]))
-  );
+export function CalendarBoard({ days, week, weather, canEdit }: { days: string[]; week: CalendarWeek; weather: CalendarWeather; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [bookings, setBookings] = useState<CalendarBookingItem[]>(week.bookings);
+  useEffect(() => setBookings(week.bookings), [week.bookings]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [result, setResult] = useState<BookingActionResult | null>(null);
+  const [menuFor, setMenuFor] = useState<CalendarBookingItem | null>(null);
+  const [pickMode, setPickMode] = useState<PickMode>(null);
+  const altRef = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  // Colour-by choice (Sector Phase 1, section 4) -- remembered per browser,
-  // not per drawing/org, same "localStorage, wrapped in try/catch" pattern
-  // used throughout the Drawings workspace.
   const [colourMode, setColourMode] = useState<ColourMode>("status");
   useEffect(() => {
     try {
@@ -154,56 +217,91 @@ export function CalendarBoard({
     }
   }
 
+  // Alt/Option held at drop time = copy instead of move.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => { altRef.current = e.altKey; };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", down);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", down); };
+  }, []);
+
+  function run(fn: () => Promise<BookingActionResult>) {
+    startTransition(async () => {
+      const r = await fn();
+      setResult(r);
+      router.refresh();
+    });
+  }
+
+  const userForRow = (rowId: string) => (rowId === TBC ? null : rowId);
+
   function onDragStart(e: DragStartEvent) {
     setActiveId(String(e.active.id));
+    const ev = e.activatorEvent as PointerEvent | undefined;
+    altRef.current = !!ev?.altKey;
   }
 
   function onDragEnd(e: DragEndEvent) {
     setActiveId(null);
     const { active, over } = e;
     if (!over) return;
-    const jobId = String(active.id);
+    const dragId = String(active.id);
     const overId = String(over.id);
+    const copy = altRef.current;
 
-    if (overId === "tray") {
-      setJobs((prev) => ({ ...prev, [jobId]: { ...prev[jobId], scheduledStart: null, scheduledEnd: null, technicianId: null } }));
-      scheduleJobAction(jobId, null, null).catch(() => {
-        // Best-effort — a page refresh will reconcile state if this ever fails.
-      });
+    if (dragId.startsWith("bk:")) {
+      const bookingId = dragId.slice(3);
+      if (overId === "tray") {
+        setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+        run(() => removeBookingAction(bookingId));
+        return;
+      }
+      if (overId.startsWith("cell:")) {
+        const [, rowId, date] = overId.split(":");
+        const userId = userForRow(rowId);
+        const b = bookings.find((x) => x.id === bookingId);
+        if (!b || (b.date === date && b.userId === userId && !copy)) return;
+        if (!copy) setBookings((prev) => prev.map((x) => (x.id === bookingId ? { ...x, date, userId } : x)));
+        run(() => moveBookingAction({ bookingId, date, userId, copy }));
+      }
       return;
     }
 
-    if (overId.startsWith("cell:")) {
-      const [, technicianId, dateISO] = overId.split(":");
-      setJobs((prev) => {
-        const current = prev[jobId];
-        const start = new Date(dateISO);
-        start.setHours(9, 0, 0, 0);
-        return { ...prev, [jobId]: { ...current, technicianId, scheduledStart: start } };
-      });
-      scheduleJobAction(jobId, technicianId, dateISO).catch(() => {
-        // Best-effort — a page refresh will reconcile state if this ever fails.
-      });
+    if (dragId.startsWith("job:") && overId.startsWith("cell:")) {
+      const jobId = dragId.slice(4);
+      const [, rowId, date] = overId.split(":");
+      run(() => addBookingAction({ jobId, date, userId: userForRow(rowId) }));
     }
   }
 
-  const unscheduledJobs = Object.values(jobs).filter((j) => !j.scheduledStart || !j.technicianId);
+  function onPick(rowId: string, date: string) {
+    if (!pickMode) return;
+    const { bookingId, mode } = pickMode;
+    setPickMode(null);
+    run(() => moveBookingAction({ bookingId, date, userId: userForRow(rowId), copy: mode === "copy" }));
+  }
+
+  function shiftWholeJob(b: CalendarBookingItem) {
+    setMenuFor(null);
+    const raw = window.prompt(`Move every day of ${b.job.jobNumber} by how many working days? (negative = earlier)`, "1");
+    if (raw == null) return;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n === 0) { setResult({ ok: false, message: "Enter a whole number of working days, e.g. 2 or -1.", warnings: [] }); return; }
+    run(() => shiftJobAction({ jobId: b.jobId, days: n }));
+  }
+
+  const activeBooking = activeId?.startsWith("bk:") ? bookings.find((b) => b.id === activeId.slice(3)) : undefined;
+  const activeJob = activeId?.startsWith("job:") ? week.unscheduled.find((j) => j.id === activeId.slice(4)) : undefined;
+  const forecastFor = (b: CalendarBookingItem) => weather.jobForecastByJobDate?.[b.jobId]?.[b.date] ?? (weather.jobForecastByJobDate ? undefined : weather.jobForecastByJobId[b.jobId]);
+  const absenceLabel = (userId: string, date: string) => {
+    const a = week.absences.find((x) => x.userId === userId && x.startDate <= date && date <= x.endDate);
+    return a ? (a.kind === "HOLIDAY" ? "Holiday" : a.kind === "TRAINING" ? "Training" : "Unavailable") : null;
+  };
+  const rows: Array<{ id: string; name: string }> = [{ id: TBC, name: "To be confirmed" }, ...week.operatives];
 
   return (
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
-      {/* grid-cols-1 (rather than leaving the base case to fall back to an
-          implicit column) is load-bearing: an implicit column sizes with
-          `auto`, whose max is the content's max-content width, so it can
-          stretch past this container's own width once available width gets
-          tight -- at that point the PAGE ends up scrolling horizontally
-          instead of the inner overflow-x-auto div, which drags the sticky
-          technician column along with it since it's only pinned relative to
-          that inner div. grid-cols-1 forces minmax(0,1fr) tracks instead,
-          which never grow past available space. min-w-0 on both items below
-          is the belt-and-braces companion fix: it stops their own
-          min-content size from forcing the track wider than available
-          space, same failure mode, opposite (minimum vs maximum) direction. */}
-      <div className="mb-3 flex items-center gap-1.5 text-xs">
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
         <span className="text-muted-foreground">Colour by:</span>
         {(["status", "sector"] as const).map((mode) => (
           <button
@@ -217,71 +315,125 @@ export function CalendarBoard({
             {mode}
           </button>
         ))}
+        {canEdit && <span className="ml-2 text-muted-foreground">Drag a card to move that operative-day; hold Alt/Option to copy it. Use the ⋯ menu on touch screens.</span>}
+        {pending && <span className="text-muted-foreground">Saving…</span>}
       </div>
 
+      {result && (
+        <div role="status" className={`mb-3 flex items-start justify-between gap-2 rounded-md border p-2 text-sm ${result.ok ? (result.warnings.length ? "border-amber-300 bg-amber-50 dark:bg-amber-900/20" : "border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20") : "border-red-300 bg-red-50 dark:bg-red-900/20"}`}>
+          <div>
+            <p className="font-medium">{result.message}</p>
+            {result.warnings.length > 0 && (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{result.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            )}
+          </div>
+          <button type="button" className="text-xs underline" onClick={() => setResult(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {pickMode && (
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-brand-plum bg-brand-plum/5 p-2 text-sm">
+          <span>{pickMode.mode === "copy" ? "Copy" : "Move"} {pickMode.label}: tap &quot;{pickMode.mode === "copy" ? "Copy here" : "Move here"}&quot; in a cell.</span>
+          <button type="button" className="text-xs underline" onClick={() => setPickMode(null)}>Cancel</button>
+        </div>
+      )}
+
+      {menuFor && (
+        <div role="dialog" aria-label={`Options for ${menuFor.job.jobNumber}`} className="fixed inset-0 z-[60] flex items-end justify-center bg-black/30 p-4 sm:items-center" onClick={() => setMenuFor(null)}>
+          <div className="w-full max-w-sm space-y-1 rounded-lg bg-background p-3 shadow-lg" onClick={(e) => e.stopPropagation()}>
+            <p className="px-2 pb-1 text-sm font-semibold">
+              {menuFor.job.jobNumber} · {dayHeading(menuFor.date)} · {menuFor.crew.find((c) => c.id === menuFor.userId)?.name ?? "TBC"}
+            </p>
+            {[
+              { label: "Copy this day to…", icon: Copy, onClick: () => { setPickMode({ bookingId: menuFor.id, mode: "copy", label: `${menuFor.job.jobNumber} (${dayHeading(menuFor.date)})` }); setMenuFor(null); } },
+              { label: "Move this day to…", icon: MoveRight, onClick: () => { setPickMode({ bookingId: menuFor.id, mode: "move", label: `${menuFor.job.jobNumber} (${dayHeading(menuFor.date)})` }); setMenuFor(null); } },
+              { label: "Move whole job by N working days…", icon: MoveRight, onClick: () => shiftWholeJob(menuFor) },
+            ].map((item) => (
+              <button key={item.label} type="button" onClick={item.onClick} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent [@media(pointer:coarse)]:py-3">
+                <item.icon className="h-4 w-4" /> {item.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => { const id = menuFor.id; setMenuFor(null); setBookings((p) => p.filter((b) => b.id !== id)); run(() => removeBookingAction(id)); }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-red-700 hover:bg-red-50 [@media(pointer:coarse)]:py-3"
+            >
+              Remove this operative-day
+            </button>
+            <Link href={`/jobs/${menuFor.jobId}`} className="block rounded-md px-2 py-2 text-sm text-primary hover:bg-accent [@media(pointer:coarse)]:py-3">Open job (Crew &amp; days)</Link>
+            <button type="button" onClick={() => setMenuFor(null)} className="w-full rounded-md border px-2 py-2 text-sm">Close</button>
+          </div>
+        </div>
+      )}
+
+      {/* See the grid-cols-1 / min-w-0 note in git history: they stop the page itself scrolling sideways on a phone. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[220px_1fr]">
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold">Unscheduled</h3>
-          <Tray jobs={unscheduledJobs} colourMode={colourMode} />
+          <Tray jobs={week.unscheduled} colourMode={colourMode} readOnly={!canEdit} />
         </div>
 
         <div className="min-w-0 overflow-x-auto">
-          {technicians.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No technicians yet — seed sample staff or add one via Settings.</p>
-          ) : (
-            <div className="grid gap-2" style={{ gridTemplateColumns: `140px repeat(${days.length}, minmax(140px, 1fr))` }}>
-              {/* Corner + technician-name cells are sticky to the left so they stay
-                  visible while the day columns scroll sideways on a phone. The
-                  -mr-2/pr-2 pair extends the sticky box across the grid's own
-                  gap-2 gutter (which sticky positioning otherwise leaves as a
-                  thin strip content can show through), while keeping the text
-                  in the same visual position. z-10 sits above scrolling cell
-                  content but below a dragged job block (z-50) and the drag
-                  overlay, so dragging in/out from under the sticky column still
-                  reads correctly. */}
-              <div className="sticky left-0 z-10 -mr-2 min-w-[140px] flex-shrink-0 border-r bg-background pr-2" />
-              {days.map((d) => {
-                const areaForecast = weather.areaForecastByDate[dateKey(d)];
-                return (
-                  <div key={dateKey(d)} className="text-center text-xs font-medium text-muted-foreground">
-                    <div>{d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</div>
-                    {areaForecast && (
-                      <div className="text-xs font-normal opacity-80">
-                        {weatherIcon(areaForecast.weatherCode)} {Math.round(areaForecast.temperatureMaxC)}°C
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+          {week.operatives.length === 0 && (
+            <p className="mb-2 text-sm text-muted-foreground">No operatives yet: tick &quot;On the tools&quot; for staff on Settings → Staff.</p>
+          )}
+          <div className="grid gap-2" style={{ gridTemplateColumns: `150px repeat(${days.length}, minmax(140px, 1fr))` }}>
+            <div className="sticky left-0 z-10 -mr-2 min-w-[150px] flex-shrink-0 border-r bg-background pr-2 text-[10px] text-muted-foreground">
+              Booked / available operative-days this week
+            </div>
+            {days.map((d) => {
+              const areaForecast = weather.areaForecastByDate[d];
+              const nw = week.nonWorking[d];
+              return (
+                <div key={d} className={`rounded text-center text-xs font-medium ${nw ? "bg-muted/60 text-muted-foreground" : "text-muted-foreground"}`}>
+                  <div>{dayHeading(d)}</div>
+                  {nw && nw.startsWith("Bank holiday") && <div className="truncate px-1 text-[10px] font-normal" title={nw}>{nw}</div>}
+                  {areaForecast && (
+                    <div className="text-xs font-normal opacity-80">
+                      {weatherIcon(areaForecast.weatherCode)} {Math.round(areaForecast.temperatureMaxC)}°C
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
-              {technicians.map((tech) => (
-                <div key={tech.id} className="contents">
-                  <div className="sticky left-0 z-10 -mr-2 flex min-w-[140px] flex-shrink-0 items-center border-r bg-background pr-2 text-sm font-medium">
-                    {tech.name}
+            {rows.map((row) => {
+              const counts = row.id === TBC ? null : week.rowCounts[row.id];
+              const tbcInView = row.id === TBC ? bookings.filter((b) => !b.userId && days.includes(b.date)).length : 0;
+              return (
+                <div key={row.id} className="contents">
+                  <div className={`sticky left-0 z-10 -mr-2 flex min-w-[150px] flex-shrink-0 flex-col justify-center border-r bg-background pr-2 text-sm font-medium ${row.id === TBC ? "italic text-muted-foreground" : ""}`}>
+                    <span className="truncate">{row.name}</span>
+                    {counts && (
+                      <span className={`text-[10px] font-normal ${counts.booked > counts.available ? "text-amber-700" : "text-muted-foreground"}`}>
+                        {counts.booked} / {counts.available} days
+                      </span>
+                    )}
+                    {row.id === TBC && <span className="text-[10px] font-normal not-italic">{tbcInView} unassigned</span>}
                   </div>
                   {days.map((d) => {
-                    const dayJobs = Object.values(jobs).filter(
-                      (j) => j.technicianId === tech.id && j.scheduledStart && sameDay(j.scheduledStart, d)
-                    );
+                    const userId = userForRow(row.id);
+                    const cellBookings = bookings.filter((b) => b.date === d && b.userId === userId);
+                    const nw = week.nonWorking[d] ? (week.nonWorking[d].startsWith("Bank holiday") ? "Bank holiday" : "Non-working day") : null;
+                    const label = row.id === TBC ? null : absenceLabel(row.id, d) ?? nw;
                     return (
-                      <Cell
-                        key={`${tech.id}-${dateKey(d)}`}
-                        technicianId={tech.id}
-                        date={d}
-                        jobs={dayJobs}
-                        jobForecastByJobId={weather.jobForecastByJobId}
-                        colourMode={colourMode}
-                      />
+                      <Cell key={`${row.id}-${d}`} rowId={row.id} date={d} shade={!!(label ?? nw)} label={label} pickMode={pickMode} onPick={onPick}>
+                        {cellBookings.map((b) => (
+                          <BookingCard key={b.id} booking={b} forecast={forecastFor(b)} colourMode={colourMode} onMenu={canEdit ? setMenuFor : undefined} readOnly={!canEdit} />
+                        ))}
+                      </Cell>
                     );
                   })}
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      <DragOverlay>{activeId && jobs[activeId] ? <JobBlock job={jobs[activeId]} colourMode={colourMode} /> : null}</DragOverlay>
+      <DragOverlay>
+        {activeBooking ? <BookingCard booking={activeBooking} colourMode={colourMode} overlay /> : activeJob ? <TrayJob job={activeJob} colourMode={colourMode} overlay /> : null}
+      </DragOverlay>
     </DndContext>
   );
 }

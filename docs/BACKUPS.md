@@ -71,6 +71,9 @@ backup you can trust.
    when, cron or Sync now, OK/failed, counts and the error text),
    `staffAbsences` (Phase 3, section 1 -- operatives' holidays, training
    and other days off, including soft-deleted ones),
+   `jobBookings` (Phase 3, section 2 -- who is booked on which job on
+   which day; the source of truth Job.scheduledStart/End/technicianId are
+   derived from),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -86,7 +89,8 @@ backup you can trust.
    `xeroConnections`, `xeroSettings` and `xeroSyncLogs` reference only
    `organisations` -- restore any of them any time after that.
    `staffAbsences` references `organisations` and `users` -- restore it
-   after both.
+   after both. `jobBookings` references `organisations`, `jobs` and
+   (optionally) `users` -- restore it after all three.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real

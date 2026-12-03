@@ -2,44 +2,55 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
-import { listCalendarData } from "@/services/job.service";
-import type { TechnicianOption, CalendarJobItem } from "@/services/job.service";
-import { getCalendarWeather, type CalendarWeather } from "@/services/weather.service";
+import { getCalendarWeek, type CalendarWeek } from "@/services/booking.service";
+import { getCalendarWeather, type CalendarWeather, type WeatherJobInput } from "@/services/weather.service";
 import { CalendarBoard } from "./calendar-board";
+import { dateToUkWallTime } from "@/lib/crew-booking";
 import type { Sector } from "@prisma/client";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
+import { getCurrentUser } from "@/lib/auth";
+import { hasAnyRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
 const EMPTY_WEATHER: CalendarWeather = { areaForecastByDate: {}, jobForecastByJobId: {} };
 
+// Dates are UTC midnights throughout, so the ISO date string never slips a
+// day whatever timezone the server runs in. "Today" is the UK date.
 function getMonday(d: Date): Date {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  date.setDate(date.getDate() + diff);
-  date.setHours(0, 0, 0, 0);
+  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const day = date.getUTCDay();
+  date.setUTCDate(date.getUTCDate() + (day === 0 ? -6 : 1 - day));
   return date;
+}
+
+function ukToday(): Date {
+  return new Date(`${dateToUkWallTime(new Date()).date}T00:00:00.000Z`);
 }
 
 function toISODate(d: Date) {
   return d.toISOString().slice(0, 10);
 }
 
-async function loadCalendar(weekStart: Date, weekEnd: Date, sector?: Sector) {
+async function loadCalendar(weekStart: Date, sector?: Sector): Promise<{ week: CalendarWeek | null; dbOnline: boolean }> {
   try {
-    const data = await listCalendarData(weekStart, weekEnd, sector);
-    return { ...data, dbOnline: true };
-  } catch {
-    return { technicians: [] as TechnicianOption[], scheduled: [] as CalendarJobItem[], unscheduled: [] as CalendarJobItem[], dbOnline: false };
+    return { week: await getCalendarWeek(toISODate(weekStart), sector), dbOnline: true };
+  } catch (err) {
+    console.error("Calendar load failed:", err);
+    return { week: null, dbOnline: false };
   }
 }
 
 /** Weather is purely informational — any failure here just hides the layer, never the calendar itself. */
-async function loadWeather(dateISOs: string[], scheduled: CalendarJobItem[]): Promise<CalendarWeather> {
+async function loadWeather(dateISOs: string[], week: CalendarWeek): Promise<CalendarWeather> {
   try {
-    return await getCalendarWeather(dateISOs, scheduled);
+    // One weather input per booked job (its own location); the per-date map covers every day of a multi-day job.
+    const seen = new Map<string, WeatherJobInput>();
+    for (const b of week.bookings) {
+      if (!seen.has(b.jobId)) seen.set(b.jobId, { id: b.jobId, scheduledStart: new Date(`${b.date}T12:00:00Z`), property: b.job.property });
+    }
+    return await getCalendarWeather(dateISOs, Array.from(seen.values()));
   } catch {
     return EMPTY_WEATHER;
   }
@@ -47,28 +58,27 @@ async function loadWeather(dateISOs: string[], scheduled: CalendarJobItem[]): Pr
 
 export default async function CalendarPage({ searchParams }: { searchParams: { week?: string; weekends?: string } }) {
   const includeWeekends = searchParams.weekends === "1";
-  const anchor = searchParams.week ? new Date(searchParams.week) : new Date();
+  const parsed = searchParams.week && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.week) ? new Date(`${searchParams.week}T00:00:00.000Z`) : null;
+  const anchor = parsed && !Number.isNaN(parsed.getTime()) ? parsed : ukToday();
   const weekStart = getMonday(anchor);
   const daysInView = includeWeekends ? 7 : 5;
 
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 7);
-
   const days = Array.from({ length: daysInView }, (_, i) => {
     const d = new Date(weekStart);
-    d.setDate(d.getDate() + i);
+    d.setUTCDate(d.getUTCDate() + i);
     return d;
   });
 
   const prevWeek = new Date(weekStart);
-  prevWeek.setDate(prevWeek.getDate() - 7);
+  prevWeek.setUTCDate(prevWeek.getUTCDate() - 7);
   const nextWeek = new Date(weekStart);
-  nextWeek.setDate(nextWeek.getDate() + 7);
-  const thisWeek = getMonday(new Date());
+  nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+  const thisWeek = getMonday(ukToday());
 
   const sectorFilter = await getSectorFilter();
-  const { technicians, scheduled, unscheduled, dbOnline } = await loadCalendar(weekStart, weekEnd, sectorFilter ?? undefined);
-  const weather = dbOnline ? await loadWeather(days.map(toISODate), scheduled) : EMPTY_WEATHER;
+  const canEdit = hasAnyRole(await getCurrentUser(), ["ADMIN", "OFFICE"]);
+  const { week, dbOnline } = await loadCalendar(weekStart, sectorFilter ?? undefined);
+  const weather = week ? await loadWeather(days.map(toISODate), week) : EMPTY_WEATHER;
   const weekendParam = includeWeekends ? "&weekends=1" : "";
 
   return (
@@ -85,7 +95,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { w
         </Badge>
       )}
 
-      {dbOnline && (
+      {dbOnline && week && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -107,8 +117,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: { w
                 <ChevronRight className="h-4 w-4" />
               </Link>
               <span className="text-sm font-medium">
-                {days[0].toLocaleDateString("en-GB", { day: "numeric", month: "short" })} –{" "}
-                {days[days.length - 1].toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                {days[0].toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} –{" "}
+                {days[days.length - 1].toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}
               </span>
             </div>
             <Link
@@ -119,7 +129,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { w
             </Link>
           </div>
 
-          <CalendarBoard days={days} technicians={technicians} scheduled={scheduled} unscheduled={unscheduled} weather={weather} />
+          <CalendarBoard days={days.map(toISODate)} week={week} weather={weather} canEdit={canEdit} />
         </>
       )}
     </div>

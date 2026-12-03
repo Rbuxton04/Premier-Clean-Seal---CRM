@@ -187,6 +187,8 @@ async function fetchOpenMeteo(latitude: number, longitude: number): Promise<Dail
 export type CalendarWeather = {
   areaForecastByDate: Record<string, DailyForecast>;
   jobForecastByJobId: Record<string, DailyForecast>;
+  /** Phase 3: multi-day jobs -- each job's own forecast for every date in view. */
+  jobForecastByJobDate?: Record<string, Record<string, DailyForecast>>;
 };
 
 export type WeatherJobInput = {
@@ -206,6 +208,7 @@ export type WeatherJobInput = {
 export async function getCalendarWeather(dateISOs: string[], jobs: WeatherJobInput[]): Promise<CalendarWeather> {
   const areaForecastByDate: Record<string, DailyForecast> = {};
   const jobForecastByJobId: Record<string, DailyForecast> = {};
+  const jobForecastByJobDate: Record<string, Record<string, DailyForecast>> = {};
 
   const areaForecast = await getForecastForLocation({ latitude: DEFAULT_LAT, longitude: DEFAULT_LNG }, dateISOs);
   areaForecast.forEach((forecast, date) => {
@@ -229,8 +232,11 @@ export async function getCalendarWeather(dateISOs: string[], jobs: WeatherJobInp
       const date = job.scheduledStart ? dateKey(job.scheduledStart) : null;
       const dayForecast = date ? forecast.get(date) : undefined;
       if (dayForecast) jobForecastByJobId[job.id] = dayForecast;
+      const byDate: Record<string, DailyForecast> = {};
+      forecast.forEach((f, d) => { byDate[d] = f; });
+      jobForecastByJobDate[job.id] = byDate;
     }
   }
 
-  return { areaForecastByDate, jobForecastByJobId };
+  return { areaForecastByDate, jobForecastByJobId, jobForecastByJobDate };
 }

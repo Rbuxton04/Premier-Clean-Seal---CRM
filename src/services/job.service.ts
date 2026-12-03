@@ -4,6 +4,8 @@ import { ORG_ID } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
 import { mapPropertyTypeToSector } from "@/lib/sector";
 import type { JobFormInput, JobUpdateInput } from "@/validators/job";
+import { addBookings, assignedToUserWhere, ensureBookingsFromLegacySchedule, unscheduleJob } from "@/services/booking.service";
+import { DEFAULT_START_TIME } from "@/lib/crew-booking";
 
 // Explicit hand-written return types — see the Prisma typing note in
 // customer.service.ts.
@@ -97,6 +99,7 @@ const jobListInclude = {
   technician: { select: { id: true, name: true } },
 };
 
+/** technicianId filters to jobs "assigned to" that user: the lead, or booked on any day (Phase 3). */
 export async function listJobs(status?: string, technicianId?: string, sector?: Sector): Promise<JobListItem[]> {
   const rows = await db.job.findMany({
     where: {
@@ -104,7 +107,7 @@ export async function listJobs(status?: string, technicianId?: string, sector?: 
       deletedAt: null,
       customer: { deletedAt: null },
       ...(status ? { status: status as JobStatus } : {}),
-      ...(technicianId ? { technicianId } : {}),
+      ...(technicianId ? assignedToUserWhere(technicianId) : {}),
       ...(sector ? { sector } : {}),
     },
     include: jobListInclude,
@@ -170,7 +173,7 @@ export async function listCalendarData(
     db.job.findMany({
       where: {
         organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null },
-        scheduledStart: null, status: { notIn: ["COMPLETED", "CANCELLED"] }, ...(sector ? { sector } : {}),
+        bookings: { none: {} }, status: { notIn: ["COMPLETED", "CANCELLED"] }, ...(sector ? { sector } : {}),
       },
       include: jobListInclude,
       orderBy: { createdAt: "desc" },
@@ -203,7 +206,8 @@ export async function createJob(data: JobFormInput): Promise<{ id: string }> {
       technicianId: data.technicianId || null,
       sector,
       status: "BOOKED",
-      scheduledStart: data.scheduledStart ?? null,
+      // Set from the booking below (syncJobFromBookings), not the raw date.
+      scheduledStart: null,
       price,
       depositPaid,
       balanceDue: +(price - depositPaid).toFixed(2),
@@ -212,6 +216,13 @@ export async function createJob(data: JobFormInput): Promise<{ id: string }> {
       poNumber: data.poNumber || null,
     },
   });
+
+  // Phase 3: a start date on the new-job form books that day (the lead, else TBC).
+  if (data.scheduledStart) {
+    // The form sends a plain date ("YYYY-MM-DD", parsed as UTC midnight): book that day at the default start time.
+    const date = data.scheduledStart.toISOString().slice(0, 10);
+    await addBookings(job.id, [{ date, userId: data.technicianId || null, startTime: DEFAULT_START_TIME }]);
+  }
 
   await db.timelineEvent.create({
     data: { customerId: data.customerId, type: "JOB_CREATED", title: `Job ${jobNumber} created` },
@@ -229,10 +240,10 @@ export async function updateJob(id: string, data: JobUpdateInput): Promise<void>
   await db.job.update({
     where: { id },
     data: {
+      // Phase 3: technicianId (the lead) and scheduledStart/End are no
+      // longer edited here -- they follow the job's bookings (Crew & days
+      // panel / calendar) via syncJobFromBookings in booking.service.ts.
       status: data.status,
-      technicianId: data.technicianId !== undefined ? data.technicianId || null : undefined,
-      scheduledStart: data.scheduledStart,
-      scheduledEnd: data.scheduledEnd,
       price,
       depositPaid,
       balanceDue,
@@ -248,45 +259,35 @@ export async function updateJob(id: string, data: JobUpdateInput): Promise<void>
   if (data.status && data.status !== current.status) {
     events.push(`Job ${current.jobNumber} status changed to ${data.status}`);
   }
-  if (data.technicianId !== undefined && data.technicianId !== current.technicianId) {
-    const tech = data.technicianId ? await db.user.findUnique({ where: { id: data.technicianId }, select: { name: true } }) : null;
-    events.push(tech ? `Job ${current.jobNumber} assigned to ${tech.name}` : `Job ${current.jobNumber} unassigned`);
-  }
   for (const title of events) {
     await db.timelineEvent.create({ data: { customerId: current.customerId, type: "JOB_UPDATED", title } });
   }
 }
 
-/** Drag-and-drop scheduling from the calendar. dateISO null moves the job back to the unscheduled tray. */
+/**
+ * Legacy single-slot scheduling (pre-Phase 3 calendar drag): replaces the
+ * job's bookings with one day for one operative (null = TBC), or clears
+ * them when dateISO is null. Kept for any caller that still thinks in
+ * "one technician, one day"; the calendar now works per booking.
+ */
 export async function scheduleJob(jobId: string, technicianId: string | null, dateISO: string | null): Promise<void> {
-  const current = await db.job.findUniqueOrThrow({
-    where: { id: jobId },
-    include: { quote: { include: { lineItems: true } } },
-  });
-
+  const current = await db.job.findUniqueOrThrow({ where: { id: jobId }, select: { customerId: true, jobNumber: true } });
   if (!dateISO) {
-    await db.job.update({ where: { id: jobId }, data: { scheduledStart: null, scheduledEnd: null, technicianId: null } });
+    await unscheduleJob(jobId);
     await db.timelineEvent.create({
       data: { customerId: current.customerId, type: "JOB_UNSCHEDULED", title: `Job ${current.jobNumber} moved back to unscheduled` },
     });
     return;
   }
-
-  const start = new Date(dateISO);
-  start.setHours(9, 0, 0, 0);
-  // Prefer the quote's labour line (hours) for a realistic duration; default to 2 hours.
-  const labourLine = current.quote?.lineItems.find((l) => l.unit === "hours");
-  const durationHours = labourLine ? Number(labourLine.quantity) : 2;
-  const end = new Date(start.getTime() + durationHours * 60 * 60 * 1000);
-
-  await db.job.update({ where: { id: jobId }, data: { technicianId, scheduledStart: start, scheduledEnd: end } });
-
+  const date = dateISO.slice(0, 10);
+  await db.jobBooking.deleteMany({ where: { jobId } });
+  await addBookings(jobId, [{ date, userId: technicianId }]); // syncs; a named operative becomes the lead
   const tech = technicianId ? await db.user.findUnique({ where: { id: technicianId }, select: { name: true } }) : null;
   await db.timelineEvent.create({
     data: {
       customerId: current.customerId,
       type: "JOB_SCHEDULED",
-      title: `Job ${current.jobNumber} scheduled for ${start.toLocaleDateString("en-GB")}${tech ? ` with ${tech.name}` : ""}`,
+      title: `Job ${current.jobNumber} scheduled for ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB")}${tech ? ` with ${tech.name}` : ""}`,
     },
   });
 }
@@ -315,6 +316,8 @@ export async function softDeleteJob(id: string, userId: string | null): Promise<
 
 export async function restoreJob(id: string): Promise<void> {
   const job = await db.job.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
+  // Bookings survive a soft delete, so this only fills in for a job deleted before it had any.
+  await ensureBookingsFromLegacySchedule(id);
   await db.timelineEvent.create({
     data: { customerId: job.customerId, jobId: job.id, type: "JOB_RESTORED", title: `Job ${job.jobNumber} restored` },
   });

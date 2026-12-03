@@ -24,24 +24,21 @@ export type MapJobItem = {
   technician: { id: string; name: string } | null;
 };
 
-function dayRange(dateISO: string): { start: Date; end: Date } {
-  const start = new Date(dateISO);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start, end };
-}
-
+/**
+ * Phase 3: a job is on the map for a date when it has a JobBooking that
+ * day -- so every day of a multi-day job shows, not just the first. With a
+ * technicianId, only jobs that operative is booked on that day (lead or
+ * not), and the pin is coloured/labelled for them.
+ */
 export async function listJobsForMap(dateISO: string, technicianId?: string, sector?: Sector): Promise<MapJobItem[]> {
-  const { start, end } = dayRange(dateISO);
+  const date = new Date(`${dateISO.slice(0, 10)}T00:00:00.000Z`);
   const rows = await db.job.findMany({
     where: {
       organisationId: ORG_ID,
       deletedAt: null,
       customer: { deletedAt: null },
       status: { not: "CANCELLED" },
-      scheduledStart: { gte: start, lt: end },
-      ...(technicianId ? { technicianId } : {}),
+      bookings: { some: { date, ...(technicianId ? { userId: technicianId } : {}) } },
       ...(sector ? { sector } : {}),
     },
     include: {
@@ -50,10 +47,19 @@ export async function listJobsForMap(dateISO: string, technicianId?: string, sec
         select: { id: true, addressLine1: true, addressLine2: true, city: true, postcode: true, latitude: true, longitude: true },
       },
       technician: { select: { id: true, name: true } },
+      bookings: { where: { date }, select: { userId: true, startTime: true, user: { select: { id: true, name: true } } } },
     },
     orderBy: { scheduledStart: "asc" },
   });
-  return rows as MapJobItem[];
+  const items = rows.map(({ bookings, ...job }) => {
+    const mine = technicianId ? bookings.find((b) => b.userId === technicianId) : undefined;
+    const startTime = (mine ?? bookings.find((b) => b.startTime))?.startTime ?? null;
+    const technician = mine?.user ?? job.technician ?? bookings.find((b) => b.user)?.user ?? null;
+    return { item: { ...job, technician } as MapJobItem, startTime };
+  });
+  // That day's start time, not the job's first-day start, orders the stops.
+  items.sort((a, b) => (a.startTime ?? "99:99").localeCompare(b.startTime ?? "99:99"));
+  return items.map((i) => i.item);
 }
 
 /**

@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { SectorBadge } from "@/components/sector-badge";
 import { Button } from "@/components/ui/button";
 import { formatGBP } from "@/lib/utils";
-import { getJob, listTechnicians } from "@/services/job.service";
+import { getJob } from "@/services/job.service";
+import { getJobCrewView, isUserAssignedToJob } from "@/services/booking.service";
+import { CrewPanel } from "./crew-panel";
 import { listTakeoffs } from "@/services/takeoff.service";
 import { jobStatusLabels, jobStatusBadgeVariant, paymentStatusLabels } from "@/validators/job";
 import { applicationAreaLabels } from "@/validators/completion";
@@ -22,11 +24,13 @@ export default async function JobDetailPage({ params }: { params: { id: string }
   const job = await getJob(params.id);
   if (!job) notFound();
   const user = await getCurrentUser();
-  // A pure TECHNICIAN (no ADMIN/OFFICE role too) can only open jobs assigned to them.
+  // A pure TECHNICIAN (no ADMIN/OFFICE role too) can only open jobs
+  // assigned to them: the lead, or booked on any day (Phase 3).
   const isTechnicianOnly = hasRole(user, "TECHNICIAN") && !hasAnyRole(user, ["ADMIN", "OFFICE"]);
-  if (isTechnicianOnly && job.technicianId !== user!.id) notFound();
+  if (isTechnicianOnly && !(await isUserAssignedToJob(job.id, user!.id))) notFound();
   const showFinancials = canViewFinancials(user?.roles ?? []);
-  const technicians = await listTechnicians();
+  const canEditCrew = hasAnyRole(user, ["ADMIN", "OFFICE"]) && job.status !== "COMPLETED" && job.status !== "CANCELLED";
+  const crewView = await getJobCrewView(job.id);
   const linkedTakeoffs = await listTakeoffs({ jobId: job.id });
 
   return (
@@ -57,9 +61,6 @@ export default async function JobDetailPage({ params }: { params: { id: string }
               <JobFieldsForm
                 jobId={job.id}
                 status={job.status}
-                technicianId={job.technicianId}
-                scheduledStart={job.scheduledStart}
-                scheduledEnd={job.scheduledEnd}
                 price={job.price}
                 depositPaid={job.depositPaid}
                 notes={job.notes}
@@ -67,11 +68,19 @@ export default async function JobDetailPage({ params }: { params: { id: string }
                 isExternal={job.isExternal}
                 sector={job.sector}
                 poNumber={job.poNumber}
-                technicians={technicians}
                 showFinancials={showFinancials}
               />
             </CardContent>
           </Card>
+
+          {crewView && (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Crew &amp; days</CardTitle></CardHeader>
+              <CardContent>
+                <CrewPanel view={crewView} canEdit={canEditCrew} />
+              </CardContent>
+            </Card>
+          )}
 
           {job.status === "COMPLETED" ? (
             <Card>

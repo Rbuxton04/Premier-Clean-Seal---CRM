@@ -8,6 +8,7 @@ import { canViewFinancials, requireAdmin, hasRole, hasAnyRole, ForbiddenError } 
 import { getCurrentUser } from "@/lib/auth";
 import { writeAudit, actorContext } from "@/lib/audit";
 import type { RecordActionResult } from "@/components/record-action-button";
+import { isUserAssignedToJob } from "@/services/booking.service";
 
 export type JobFormState = { ok: boolean; message: string; errors?: Record<string, string> } | null;
 
@@ -41,9 +42,8 @@ export async function createJobAction(_prev: JobFormState, formData: FormData): 
 export async function updateJobAction(id: string, _prev: JobFormState, formData: FormData): Promise<JobFormState> {
   const parsed = jobUpdateSchema.safeParse({
     status: formData.get("status") || undefined,
-    technicianId: formData.get("technicianId") ?? undefined,
-    scheduledStart: formData.get("scheduledStart") || undefined,
-    scheduledEnd: formData.get("scheduledEnd") || undefined,
+    // Phase 3: lead/technician and dates come from the job's bookings
+    // (Crew & days panel), not this form.
     price: formData.get("price") || undefined,
     depositPaid: formData.get("depositPaid") || undefined,
     notes: formData.get("notes") || undefined,
@@ -69,8 +69,7 @@ export async function updateJobAction(id: string, _prev: JobFormState, formData:
   // assigned to them -- an ADMIN/OFFICE user who also holds TECHNICIAN
   // keeps full access, most-permissive-wins.
   if (hasRole(user, "TECHNICIAN") && !hasAnyRole(user, ["ADMIN", "OFFICE"])) {
-    const job = await JobService.getJob(id);
-    if (!job || job.technicianId !== user!.id) return { ok: false, message: "You can only update jobs assigned to you." };
+    if (!(await isUserAssignedToJob(id, user!.id))) return { ok: false, message: "You can only update jobs assigned to you." };
   }
 
   const before = parsed.data.sector ? await JobService.getJob(id) : null;
@@ -88,8 +87,13 @@ export async function updateJobAction(id: string, _prev: JobFormState, formData:
   return { ok: true, message: "Saved" };
 }
 
+/** Legacy one-slot scheduling (see JobService.scheduleJob). Admin/Office only. */
 export async function scheduleJobAction(jobId: string, technicianId: string | null, dateISO: string | null): Promise<void> {
+  const user = await getCurrentUser();
+  if (!hasAnyRole(user, ["ADMIN", "OFFICE"])) throw new ForbiddenError("Only Admin or Office can schedule jobs.");
   await JobService.scheduleJob(jobId, technicianId, dateISO);
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "UPDATE", resource: "job.booking", resourceId: jobId, after: { schedule: { technicianId, dateISO } }, ip });
   revalidatePath("/calendar");
   revalidatePath("/jobs");
 }

@@ -10,11 +10,6 @@ import { updateJobAction, type JobFormState } from "../actions";
 import { jobStatuses, jobStatusLabels } from "@/validators/job";
 import { sectors, sectorLabels, type Sector } from "@/lib/sector";
 
-function toDateInputValue(d: Date | string | null) {
-  if (!d) return "";
-  return new Date(d).toISOString().slice(0, 10);
-}
-
 function SaveButton() {
   const { pending } = useFormStatus();
   return <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : "Save changes"}</Button>;
@@ -23,9 +18,6 @@ function SaveButton() {
 export function JobFieldsForm({
   jobId,
   status,
-  technicianId,
-  scheduledStart,
-  scheduledEnd,
   price,
   depositPaid,
   notes,
@@ -33,14 +25,10 @@ export function JobFieldsForm({
   isExternal,
   sector,
   poNumber,
-  technicians,
   showFinancials = true,
 }: {
   jobId: string;
   status: string;
-  technicianId: string | null;
-  scheduledStart: Date | string | null;
-  scheduledEnd: Date | string | null;
   price: unknown;
   depositPaid: unknown;
   notes: string | null;
@@ -48,7 +36,6 @@ export function JobFieldsForm({
   isExternal: boolean | null;
   sector: Sector;
   poNumber: string | null;
-  technicians: Array<{ id: string; name: string }>;
   showFinancials?: boolean;
 }) {
   const action = updateJobAction.bind(null, jobId);
@@ -62,21 +49,6 @@ export function JobFieldsForm({
           <Select id="status" name="status" defaultValue={status}>
             {jobStatuses.map((s) => <option key={s} value={s}>{jobStatusLabels[s]}</option>)}
           </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="technicianId">Technician</Label>
-          <Select id="technicianId" name="technicianId" defaultValue={technicianId ?? ""}>
-            <option value="">Unassigned</option>
-            {technicians.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="scheduledStart">Scheduled start</Label>
-          <Input id="scheduledStart" name="scheduledStart" type="date" defaultValue={toDateInputValue(scheduledStart)} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="scheduledEnd">Scheduled end</Label>
-          <Input id="scheduledEnd" name="scheduledEnd" type="date" defaultValue={toDateInputValue(scheduledEnd)} />
         </div>
         {showFinancials && (
           <div className="space-y-1.5">
