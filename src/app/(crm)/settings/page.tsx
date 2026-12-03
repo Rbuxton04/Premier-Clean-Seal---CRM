@@ -30,6 +30,10 @@ export default async function SettingsPage() {
               <p className="font-medium">Domestic &amp; commercial defaults →</p>
               <p className="text-sm text-muted-foreground">Per-sector quote terms, deposit, invoice due days, warranty, and marketing reminders.</p>
             </a>
+            <a href="/settings/crew" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
+              <p className="font-medium">Crew &amp; working days →</p>
+              <p className="text-sm text-muted-foreground">Working days, hours per man-day, bank holidays, and days off.</p>
+            </a>
             <a href="/settings/invoicing" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
               <p className="font-medium">Invoicing →</p>
               <p className="text-sm text-muted-foreground">Day rate, business &amp; CIS details, bank details, and overdue reminders.</p>

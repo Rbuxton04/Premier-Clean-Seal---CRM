@@ -15,7 +15,7 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model Organisation {
-  id      String @id @default(cuid())
+  id      String  @id @default(cuid())
   name    String
   logoUrl String?
 
@@ -35,17 +35,26 @@ model Organisation {
   dayRatePerOperativeGbp Decimal? @db.Decimal(12, 2)
   minMetresPerOperative  Int      @default(125)
 
+  // ----- Crew & working days (Phase 3, section 1) -----
+  // ISO weekdays (1 = Mon ... 7 = Sun) that count as working days for
+  // scheduling and utilisation. workingDayHours is an editable assumption:
+  // the hours that count as one man-day (man-days = hours / this). Bank
+  // holidays are England & Wales, from GOV.UK (see BankHolidayCache).
+  workingWeekdays   Int[]   @default([1, 2, 3, 4, 5])
+  workingDayHours   Decimal @default(8) @db.Decimal(4, 2)
+  countBankHolidays Boolean @default(true)
+
   // Business & CIS details, section 4 -- shown on invoices "as a limited
   // company should" and used to compute CIS deductions. All nullable and
   // NOT seeded (including legalName, despite having an obvious real-world
   // value) -- the owner enters every one of these himself; see
   // docs/DATABASE_CHANGES.md's "no business values invented" constraint.
-  legalName          String?
-  companyNumber      String?
-  registeredOffice   String?
+  legalName            String?
+  companyNumber        String?
+  registeredOffice     String?
   // 10 digits, spaces allowed -- validated in src/validators/invoicing-settings.ts, not here.
-  utr                String?
-  cisStatus          CisStatus?
+  utr                  String?
+  cisStatus            CisStatus?
   // Section 4.8 -- VAT domestic reverse charge seam. Only ever shown/usable
   // once vatRegistered is true; this app never decides FOR the owner
   // whether reverse charge applies to a given invoice, only carries the
@@ -70,34 +79,35 @@ model Organisation {
   invoiceCounter      Int    @default(0)
   jobCounter          Int    @default(0)
 
-  users        User[]
-  customers    Customer[]
-  enquiries    Enquiry[]
-  quotes       Quote[]
-  jobs         Job[]
-  products     Product[]
-  campaigns    Campaign[]
-  reminders    MarketingReminder[]
-  tags         Tag[]
-  auditLogs    AuditLog[]
-  permissions  Permission[]
-  mediaFiles   MediaFile[]
-  insightReports InsightReport[]
-  hotelGroups     HotelGroup[]
-  hotelProperties HotelProperty[]
-  certifications  Certification[]
-  takeoffs        Takeoff[]
-  scalePresets    ScalePreset[]
-  takeoffItemPresets TakeoffItemPreset[]
-  takeoffFiles       TakeoffFile[]
-  takeoffNotes       TakeoffNote[]
+  users                   User[]
+  customers               Customer[]
+  enquiries               Enquiry[]
+  quotes                  Quote[]
+  jobs                    Job[]
+  products                Product[]
+  campaigns               Campaign[]
+  reminders               MarketingReminder[]
+  tags                    Tag[]
+  auditLogs               AuditLog[]
+  permissions             Permission[]
+  mediaFiles              MediaFile[]
+  insightReports          InsightReport[]
+  hotelGroups             HotelGroup[]
+  hotelProperties         HotelProperty[]
+  certifications          Certification[]
+  takeoffs                Takeoff[]
+  scalePresets            ScalePreset[]
+  takeoffItemPresets      TakeoffItemPreset[]
+  takeoffFiles            TakeoffFile[]
+  takeoffNotes            TakeoffNote[]
   takeoffMaterialDefaults TakeoffMaterialDefaults?
   sectorDefaults          SectorDefaults[]
   xeroConnections         XeroConnection[]
   xeroSettings            XeroSettings?
   xeroSyncLogs            XeroSyncLog[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  staffAbsences           StaffAbsence[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 }
 
 enum Role {
@@ -114,23 +124,23 @@ enum Role {
 }
 
 model User {
-  id             String  @id @default(cuid())
-  clerkId        String? @unique
+  id             String       @id @default(cuid())
+  clerkId        String?      @unique
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   name           String
-  email          String  @unique
+  email          String       @unique
   // Legacy single-role column -- kept for backward compatibility, mirrored
   // to the highest-priority entry in roles[] on every write (see
   // primaryRole() in user.service.ts). No application logic reads this
   // field anymore; roles[] is the source of truth. See hasRole()/
   // hasAnyRole() in src/lib/permissions.ts.
-  role           Role    @default(OFFICE)
-  roles          Role[]  @default([])
-  active         Boolean @default(true)
+  role           Role         @default(OFFICE)
+  roles          Role[]       @default([])
+  active         Boolean      @default(true)
   jobsAssigned   Job[]
   enquiries      Enquiry[]
-  createdAt      DateTime @default(now())
+  createdAt      DateTime     @default(now())
 
   // Route planner "finish at home" end point. Geocoded once on save and
   // cached, same GB-constrained pattern as Property lat/lng, so planRoute
@@ -142,10 +152,17 @@ model User {
   homeLongitude Float?
 
   certifications Certification[]
+
+  // Phase 3, section 1 -- "Works on the tools": counts for scheduling
+  // (calendar rows, crew pickers) and utilisation. Independent of roles:
+  // the directors are ADMIN but also do jobs. Backfilled true for every
+  // user holding TECHNICIAN; only active operatives count.
+  isOperative Boolean        @default(false)
+  absences    StaffAbsence[]
 }
 
 model Permission {
-  id             String @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   role           Role
@@ -178,12 +195,12 @@ model SectorDefaults {
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   sector         Sector
 
-  quoteTerms                 String?  @db.Text
-  depositPercent             Decimal? @db.Decimal(5, 2)
-  invoiceDueDays             Int
-  warrantyMonths             Int?
-  reminderMonths             Int?
-  marketingRemindersEnabled  Boolean  @default(true)
+  quoteTerms                String?  @db.Text
+  depositPercent            Decimal? @db.Decimal(5, 2)
+  invoiceDueDays            Int
+  warrantyMonths            Int?
+  reminderMonths            Int?
+  marketingRemindersEnabled Boolean  @default(true)
 
   // Phase 2A, section 5 -- overdue invoice chasers. Off by default (the
   // owner switches it on); chaserSteps is a JSON array of
@@ -207,32 +224,32 @@ model SectorDefaults {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id             String  @id @default(cuid())
-  organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
-  name           String
-  company        String?
-  phone          String?
-  email          String?
-  notes          String?
-  marketingEmail Boolean @default(false)
-  marketingSms   Boolean @default(false)
-  consentAt      DateTime?
-  totalSpend     Decimal @default(0) @db.Decimal(12, 2)
+  id                     String       @id @default(cuid())
+  organisationId         String
+  organisation           Organisation @relation(fields: [organisationId], references: [id])
+  name                   String
+  company                String?
+  phone                  String?
+  email                  String?
+  notes                  String?
+  marketingEmail         Boolean      @default(false)
+  marketingSms           Boolean      @default(false)
+  consentAt              DateTime?
+  totalSpend             Decimal      @default(0) @db.Decimal(12, 2)
   // The DEFAULT for new records on this customer only -- a customer can
   // have both kinds of work (e.g. a landlord who also manages a commercial
   // block), so each Enquiry/Quote/Job/Invoice carries its own sector too
   // and can differ from this one. See src/lib/sector.ts.
-  sector         Sector
+  sector                 Sector
   // Phase 2A, section 3 -- "This customer needs a PO/order number before
   // we invoice them." Shown and editable for commercial customers; drives
   // the required-PO warnings on the public quote approval page, the job
   // page, and before sending an invoice.
-  poRequired     Boolean @default(false)
+  poRequired             Boolean      @default(false)
   // Phase 2A, section 4 -- "This customer deducts CIS from payments to
   // us." Shown and editable for commercial customers only (CIS doesn't
   // apply to domestic work). Drives Invoice.cisApplies at creation.
-  cisContractor  Boolean @default(false)
+  cisContractor          Boolean      @default(false)
   // Phase 2A, section 5 -- payment terms. paymentTermsDays null means
   // "use the sector default" (SectorDefaults.invoiceDueDays); set,
   // overrides it. paymentTermsEndOfMonth changes what the days count
@@ -240,28 +257,28 @@ model Customer {
   // (e.g. "30 days end of month": completed 15 March -> due 30 April).
   // doNotChase excludes this customer from every chaser step, regardless
   // of the sector's own chasersEnabled setting.
-  paymentTermsDays        Int?
-  paymentTermsEndOfMonth  Boolean @default(false)
-  doNotChase              Boolean @default(false)
+  paymentTermsDays       Int?
+  paymentTermsEndOfMonth Boolean      @default(false)
+  doNotChase             Boolean      @default(false)
   // Phase 2B, section 3 -- the Xero contact this customer's invoices go
   // to. Set by an exact match (single email/name hit), the user picking
   // one, or "Create new in Xero" -- never by silently creating a
   // duplicate. xeroContactName is Xero's own name for it, cached for
   // display so the customer page needn't call Xero to show it.
-  xeroContactId           String?
-  xeroContactName         String?
+  xeroContactId          String?
+  xeroContactName        String?
 
-  properties     Property[]
-  enquiries      Enquiry[]
-  quotes         Quote[]
-  jobs           Job[]
-  invoices       Invoice[]
-  timeline       TimelineEvent[]
-  communications CommunicationLog[]
-  reminders      MarketingReminder[]
-  portalTokens   PortalToken[]
-  mediaFiles     MediaFile[]
-  tags           Tag[]           @relation("CustomerTags")
+  properties      Property[]
+  enquiries       Enquiry[]
+  quotes          Quote[]
+  jobs            Job[]
+  invoices        Invoice[]
+  timeline        TimelineEvent[]
+  communications  CommunicationLog[]
+  reminders       MarketingReminder[]
+  portalTokens    PortalToken[]
+  mediaFiles      MediaFile[]
+  tags            Tag[]               @relation("CustomerTags")
   hotelProperties HotelProperty[]
   takeoffs        Takeoff[]
 
@@ -276,13 +293,13 @@ model Customer {
 }
 
 model Tag {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   name           String
-  colour         String   @default("#3C2263") // hex; shown as a chip
-  customers      Customer[] @relation("CustomerTags")
-  createdAt      DateTime @default(now())
+  colour         String       @default("#3C2263") // hex; shown as a chip
+  customers      Customer[]   @relation("CustomerTags")
+  createdAt      DateTime     @default(now())
 
   @@unique([organisationId, name])
 }
@@ -297,21 +314,21 @@ enum PropertyType {
 }
 
 model Property {
-  id           String  @id @default(cuid())
-  customerId   String
-  customer     Customer @relation(fields: [customerId], references: [id])
-  addressLine1 String
-  addressLine2 String?
-  city         String?
-  postcode     String
-  propertyType PropertyType @default(RESIDENTIAL)
-  notes        String?
+  id             String            @id @default(cuid())
+  customerId     String
+  customer       Customer          @relation(fields: [customerId], references: [id])
+  addressLine1   String
+  addressLine2   String?
+  city           String?
+  postcode       String
+  propertyType   PropertyType      @default(RESIDENTIAL)
+  notes          String?
   // Cached Mapbox geocode result (Milestone 13 — job map). Set once on first
   // lookup and reused forever unless the address changes, to protect the
   // Mapbox free tier from repeat geocoding on every map load.
-  latitude     Float?
-  longitude    Float?
-  createdAt    DateTime @default(now())
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime          @default(now())
   // Soft delete — mirrors Customer.deletedAt/Job.deletedAt. deletedById is a
   // plain scalar (no relation), same convention as Job.deletedById. Deleting
   // a property never cascades — jobs/enquiries/work-log history referencing
@@ -319,8 +336,8 @@ model Property {
   // hidden. See src/services/customer.service.ts.
   deletedAt      DateTime?
   deletedById    String?
-  jobs         Job[]
-  enquiries    Enquiry[]
+  jobs           Job[]
+  enquiries      Enquiry[]
   workLogEntries PropertyWorkLog[]
 
   @@index([postcode])
@@ -331,19 +348,19 @@ model Property {
 // Once Jobs/MaterialUsage are live for scheduled work, this remains the
 // durable record of what was actually installed and where.
 model PropertyWorkLog {
-  id           String            @id @default(cuid())
-  propertyId   String
-  property     Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  description  String
-  productId    String?
-  product      Product?          @relation(fields: [productId], references: [id])
-  productText  String
-  colour       String
-  area         ApplicationArea?
-  batchNumber  String?
-  completedAt  DateTime
-  photos       MediaFile[]
-  createdAt    DateTime          @default(now())
+  id          String           @id @default(cuid())
+  propertyId  String
+  property    Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  description String
+  productId   String?
+  product     Product?         @relation(fields: [productId], references: [id])
+  productText String
+  colour      String
+  area        ApplicationArea?
+  batchNumber String?
+  completedAt DateTime
+  photos      MediaFile[]
+  createdAt   DateTime         @default(now())
 
   @@index([propertyId, completedAt])
 }
@@ -392,13 +409,13 @@ enum Priority {
 }
 
 model Enquiry {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   customerId     String?
-  customer       Customer? @relation(fields: [customerId], references: [id])
+  customer       Customer?    @relation(fields: [customerId], references: [id])
   propertyId     String?
-  property       Property? @relation(fields: [propertyId], references: [id])
+  property       Property?    @relation(fields: [propertyId], references: [id])
 
   // Raw submission (kept verbatim even after linking to a customer)
   name             String
@@ -437,9 +454,9 @@ model Enquiry {
 }
 
 model AIAnalysis {
-  id                 String  @id @default(cuid())
-  enquiryId          String  @unique
-  enquiry            Enquiry @relation(fields: [enquiryId], references: [id])
+  id                 String   @id @default(cuid())
+  enquiryId          String   @unique
+  enquiry            Enquiry  @relation(fields: [enquiryId], references: [id])
   findings           Json
   jobSummary         String
   estimatedWork      String
@@ -468,46 +485,46 @@ enum QuoteStatus {
 }
 
 model Quote {
-  id             String      @id @default(cuid())
-  organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
-  quoteNumber    String      @unique
-  customerId     String
-  customer       Customer    @relation(fields: [customerId], references: [id])
-  enquiryId      String?
-  enquiry        Enquiry?    @relation(fields: [enquiryId], references: [id])
+  id                String          @id @default(cuid())
+  organisationId    String
+  organisation      Organisation    @relation(fields: [organisationId], references: [id])
+  quoteNumber       String          @unique
+  customerId        String
+  customer          Customer        @relation(fields: [customerId], references: [id])
+  enquiryId         String?
+  enquiry           Enquiry?        @relation(fields: [enquiryId], references: [id])
   // The enquiry's sector if there is one, else the customer's, at creation
   // -- editable afterwards. See src/lib/sector.ts.
-  sector         Sector
-  status         QuoteStatus @default(DRAFT)
-  scopeOfWorks   String
-  subtotal       Decimal     @db.Decimal(12, 2)
-  vatApplied     Boolean     @default(false) // snapshot of org VAT status at issue
-  vatRatePercent Decimal     @default(0) @db.Decimal(5, 2)
-  vatAmount      Decimal     @default(0) @db.Decimal(12, 2)
-  total          Decimal     @db.Decimal(12, 2)
-  depositAmount  Decimal?    @db.Decimal(12, 2)
-  terms          String?
-  warrantyMonths Int?
+  sector            Sector
+  status            QuoteStatus     @default(DRAFT)
+  scopeOfWorks      String
+  subtotal          Decimal         @db.Decimal(12, 2)
+  vatApplied        Boolean         @default(false) // snapshot of org VAT status at issue
+  vatRatePercent    Decimal         @default(0) @db.Decimal(5, 2)
+  vatAmount         Decimal         @default(0) @db.Decimal(12, 2)
+  total             Decimal         @db.Decimal(12, 2)
+  depositAmount     Decimal?        @db.Decimal(12, 2)
+  terms             String?
+  warrantyMonths    Int?
   // Phase 2A, section 3 -- the customer's own PO/order number, captured on
   // the public approval page (required there when Customer.poRequired),
   // or set directly by staff. Flows to Job.poNumber at conversion, then
   // Invoice.poNumber at completion.
   customerReference String?
-  pdfUrl         String?
-  approvalToken  String?     @unique
-  approvedAt     DateTime?
-  approvedName   String?
-  approvedIp     String?
-  expiresAt      DateTime?
-  lineItems      QuoteLineItem[]
-  job            Job?
-  takeoffs       Takeoff[]
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  pdfUrl            String?
+  approvalToken     String?         @unique
+  approvedAt        DateTime?
+  approvedName      String?
+  approvedIp        String?
+  expiresAt         DateTime?
+  lineItems         QuoteLineItem[]
+  job               Job?
+  takeoffs          Takeoff[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
   // Soft delete — mirrors Customer.deletedAt / Job.deletedAt.
-  deletedAt      DateTime?
-  deletedById    String?
+  deletedAt         DateTime?
+  deletedById       String?
 
   @@index([organisationId, sector])
 }
@@ -531,15 +548,15 @@ enum CisCategory {
 }
 
 model QuoteLineItem {
-  id          String  @id @default(cuid())
+  id          String       @id @default(cuid())
   quoteId     String
-  quote       Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  quote       Quote        @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   description String
-  quantity    Decimal @db.Decimal(10, 2)
+  quantity    Decimal      @db.Decimal(10, 2)
   unit        String
-  unitPrice   Decimal @db.Decimal(12, 2)
-  total       Decimal @db.Decimal(12, 2)
-  sortOrder   Int     @default(0)
+  unitPrice   Decimal      @db.Decimal(12, 2)
+  total       Decimal      @db.Decimal(12, 2)
+  sortOrder   Int          @default(0)
   // Additive, defaults STANDARD/LABOUR -- only commercial quotes show
   // these in the builder (section 2.5), but every quote line carries them
   // so nothing needs a separate migration once CIS (section 4) lands.
@@ -596,25 +613,25 @@ enum CisStatus {
 }
 
 model Job {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
-  jobNumber      String    @unique
+  jobNumber      String       @unique
   customerId     String
-  customer       Customer  @relation(fields: [customerId], references: [id])
+  customer       Customer     @relation(fields: [customerId], references: [id])
   propertyId     String?
-  property       Property? @relation(fields: [propertyId], references: [id])
-  quoteId        String?   @unique
-  quote          Quote?    @relation(fields: [quoteId], references: [id])
+  property       Property?    @relation(fields: [propertyId], references: [id])
+  quoteId        String?      @unique
+  quote          Quote?       @relation(fields: [quoteId], references: [id])
   technicianId   String?
-  technician     User?     @relation(fields: [technicianId], references: [id])
+  technician     User?        @relation(fields: [technicianId], references: [id])
 
   // The quote's sector if converted from one, else the property-type
   // mapping, else the customer's, at creation -- always COMMERCIAL for a
   // job created from hotel room visits. Editable afterwards. See
   // src/lib/sector.ts.
   sector         Sector
-  status         JobStatus     @default(BOOKED)
+  status         JobStatus @default(BOOKED)
   scheduledStart DateTime?
   scheduledEnd   DateTime?
   // Milestone: weather layer on the calendar — marks outdoor/silicone-in-
@@ -630,14 +647,14 @@ model Job {
   actualStart    DateTime?
   actualEnd      DateTime?
 
-  price          Decimal       @db.Decimal(12, 2)
-  depositPaid    Decimal       @default(0) @db.Decimal(12, 2)
-  balanceDue     Decimal       @default(0) @db.Decimal(12, 2)
-  paymentStatus  PaymentStatus @default(UNPAID)
+  price         Decimal       @db.Decimal(12, 2)
+  depositPaid   Decimal       @default(0) @db.Decimal(12, 2)
+  balanceDue    Decimal       @default(0) @db.Decimal(12, 2)
+  paymentStatus PaymentStatus @default(UNPAID)
   // Phase 2A, section 3 -- defaults from the quote's customerReference at
   // conversion; editable afterwards. Flows to Invoice.poNumber at
   // completion. See Customer.poRequired for the warning this backs.
-  poNumber       String?
+  poNumber      String?
 
   notes              String?
   internalNotes      String?
@@ -665,25 +682,71 @@ model Job {
 }
 
 // ---------------------------------------------------------------------------
+// Crew: days off and bank holidays (Phase 3, section 1)
+// ---------------------------------------------------------------------------
+
+enum AbsenceKind {
+  HOLIDAY
+  TRAINING
+  UNAVAILABLE
+}
+
+// A day or run of days an operative can't work. startDate/endDate are
+// inclusive calendar dates. note is free text -- the UI asks for no medical
+// details. Soft-deleted only (deletedAt), like other operational records.
+model StaffAbsence {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  startDate      DateTime     @db.Date
+  endDate        DateTime     @db.Date
+  kind           AbsenceKind
+  note           String?
+  // Plain scalar (no relation) -- same convention as Job.deletedById.
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  deletedAt      DateTime?
+
+  @@index([organisationId, startDate])
+  @@index([userId])
+}
+
+// GOV.UK's official bank holiday list (https://www.gov.uk/bank-holidays.json),
+// cached so a page never waits on (or breaks because of) gov.uk. One row
+// per division; only "england-and-wales" is used. Not org-scoped and not
+// backed up -- like WeatherCache it is a re-fetchable cache, not business
+// data. See src/services/bank-holiday.service.ts.
+model BankHolidayCache {
+  id            String    @id
+  // [{ "date": "2026-12-25", "title": "Christmas Day" }, ...]
+  events        Json      @default("[]")
+  fetchedAt     DateTime?
+  lastAttemptAt DateTime?
+  lastError     String?
+}
+
+// ---------------------------------------------------------------------------
 // Weather (calendar rain warnings) — not org-scoped, purely location/date
 // keyed, since the same forecast applies regardless of which org asked for
 // it. See src/services/weather.service.ts.
 // ---------------------------------------------------------------------------
 
 model WeatherCache {
-  id        String   @id @default(cuid())
+  id                          String   @id @default(cuid())
   // Rounded to 2 decimal places (~1.1km) so job locations a few streets
   // apart share one cache entry/Open-Meteo call instead of each burning
   // their own.
-  latitude  Float
-  longitude Float
-  date      DateTime // day this forecast is for, stored at UTC midnight
+  latitude                    Float
+  longitude                   Float
+  date                        DateTime // day this forecast is for, stored at UTC midnight
   weatherCode                 Int
   temperatureMaxC             Float
   temperatureMinC             Float
   precipitationProbabilityMax Int
   precipitationSumMm          Float
-  fetchedAt DateTime @default(now())
+  fetchedAt                   DateTime @default(now())
 
   @@unique([latitude, longitude, date])
 }
@@ -693,7 +756,7 @@ model WeatherCache {
 // ---------------------------------------------------------------------------
 
 model Product {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   manufacturer   String
@@ -702,10 +765,10 @@ model Product {
   finish         String?
   attributes     String[] // FIRE_RATED, NEUTRAL_CURE, ACOUSTIC, LMN, SANITARY
   supplier       String?
-  unitCost       Decimal? @db.Decimal(10, 2)
+  unitCost       Decimal?     @db.Decimal(10, 2)
   // Optional stock-keeping code / SKU -- free text, no uniqueness enforced
   // (some suppliers don't provide one).
-  sku String?
+  sku            String?
 
   // Stock/inventory (Materials hub). Decimal, not Int, to match
   // MaterialUsage.quantityUsed's precision -- a delivery or a job can use a
@@ -713,8 +776,8 @@ model Product {
   // (see decrementStockForUsage in materials.service.ts) rather than being
   // silently clamped at 0, so an over-use is visible as a flagged negative
   // rather than hidden.
-  stockQuantity Decimal @default(0) @db.Decimal(10, 2)
-  stockUnit     String  @default("tubes")
+  stockQuantity     Decimal  @default(0) @db.Decimal(10, 2)
+  stockUnit         String   @default("tubes")
   // Null = no low-stock tracking for this product. Compared against
   // stockQuantity in materials.service.ts, not at the DB level (Prisma
   // can't express a cross-column comparison in `where`).
@@ -787,27 +850,27 @@ enum MediaCategory {
 }
 
 model MediaFile {
-  id             String  @id @default(cuid())
+  id             String           @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  organisation   Organisation     @relation(fields: [organisationId], references: [id])
   customerId     String?
-  customer       Customer? @relation(fields: [customerId], references: [id])
+  customer       Customer?        @relation(fields: [customerId], references: [id])
   jobId          String?
-  job            Job? @relation(fields: [jobId], references: [id])
+  job            Job?             @relation(fields: [jobId], references: [id])
   enquiryId      String?
-  enquiry        Enquiry? @relation(fields: [enquiryId], references: [id])
+  enquiry        Enquiry?         @relation(fields: [enquiryId], references: [id])
   kind           MediaKind
   category       MediaCategory?
   url            String
   thumbnailUrl   String?
   mimeType       String
-  sizeBytes      Int    @default(0)
+  sizeBytes      Int              @default(0)
   pairedWithId   String? // links BEFORE <-> AFTER for sliders
-  sharedToPortal Boolean @default(false) // customer portal only shows photos staff have explicitly shared
+  sharedToPortal Boolean          @default(false) // customer portal only shows photos staff have explicitly shared
   uploadedById   String?
   workLogId      String?
   workLog        PropertyWorkLog? @relation(fields: [workLogId], references: [id])
-  createdAt      DateTime @default(now())
+  createdAt      DateTime         @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -825,27 +888,27 @@ model Warranty {
 }
 
 model Invoice {
-  id             String        @id @default(cuid())
-  invoiceNumber  String        @unique
-  customerId     String
-  customer       Customer      @relation(fields: [customerId], references: [id])
-  jobId          String?       @unique
-  job            Job?          @relation(fields: [jobId], references: [id])
+  id                   String            @id @default(cuid())
+  invoiceNumber        String            @unique
+  customerId           String
+  customer             Customer          @relation(fields: [customerId], references: [id])
+  jobId                String?           @unique
+  job                  Job?              @relation(fields: [jobId], references: [id])
   // The job's sector if there is one, else the customer's, at creation --
   // editable afterwards. No (organisationId, sector) index here, unlike
   // the other four -- Invoice has no organisationId column of its own (see
   // the comment at the top of invoice.service.ts); tenancy is scoped
   // through the customer relation instead.
-  sector         Sector
+  sector               Sector
   // Phase 2A, section 3 -- defaults from the job's poNumber at creation;
   // editable afterwards. Searchable on the invoices list, shown on the
   // PDF/email as "Your reference", and on CSV exports.
-  poNumber       String?
-  subtotal       Decimal       @db.Decimal(12, 2)
-  vatApplied     Boolean       @default(false)
-  vatRatePercent Decimal       @default(0) @db.Decimal(5, 2)
-  vatAmount      Decimal       @default(0) @db.Decimal(12, 2)
-  amount         Decimal       @db.Decimal(12, 2)
+  poNumber             String?
+  subtotal             Decimal           @db.Decimal(12, 2)
+  vatApplied           Boolean           @default(false)
+  vatRatePercent       Decimal           @default(0) @db.Decimal(5, 2)
+  vatAmount            Decimal           @default(0) @db.Decimal(12, 2)
+  amount               Decimal           @db.Decimal(12, 2)
   // CIS (Construction Industry Scheme) snapshot, section 4 -- set when the
   // invoice is created (from the customer's cisContractor flag and the
   // org's cisStatus at that moment) and recomputed while the invoice is
@@ -853,45 +916,45 @@ model Invoice {
   // split the CURRENT lines by cisCategory; VAT is never part of the CIS
   // base. All null/0 when cisApplies is false -- nothing CIS-related ever
   // shows for a domestic or non-CIS-contractor invoice.
-  cisApplies            Boolean  @default(false)
-  cisRatePercent        Decimal? @db.Decimal(5, 2)
-  cisLabourTotal        Decimal? @db.Decimal(12, 2)
-  cisMaterialsTotal     Decimal? @db.Decimal(12, 2)
-  cisDeductionExpected  Decimal? @db.Decimal(12, 2)
-  amountDueAfterCis     Decimal? @db.Decimal(12, 2)
+  cisApplies           Boolean           @default(false)
+  cisRatePercent       Decimal?          @db.Decimal(5, 2)
+  cisLabourTotal       Decimal?          @db.Decimal(12, 2)
+  cisMaterialsTotal    Decimal?          @db.Decimal(12, 2)
+  cisDeductionExpected Decimal?          @db.Decimal(12, 2)
+  amountDueAfterCis    Decimal?          @db.Decimal(12, 2)
   // Section 4.8 -- VAT domestic reverse charge seam. Only meaningful (and
   // only ever shown as an option) once the org is VAT registered; this app
   // never decides whether it applies to a given invoice, only carries the
   // flag. See the schema comment on Organisation.reverseChargeWording.
-  reverseCharge         Boolean  @default(false)
+  reverseCharge        Boolean           @default(false)
   // status and paidAt are never hand-set after creation -- both are derived
   // in one place (deriveInvoiceStatus in src/lib/invoice-payment-math.ts)
   // from the sum of non-deleted InvoicePayment rows below, and persisted
   // here only as a cache for fast list/filter queries. See
   // recomputeInvoiceStatus in invoice.service.ts, the only writer of either
   // field post-creation.
-  status         PaymentStatus @default(UNPAID)
-  dueDate        DateTime
-  paidAt         DateTime?
+  status               PaymentStatus     @default(UNPAID)
+  dueDate              DateTime
+  paidAt               DateTime?
   // Phase 2A, section 1 -- set when "Send by email" succeeds; null means
   // never sent (so the chasers in section 5 and the "locked once sent"
   // rule in section 2 both have something to check).
-  sentAt         DateTime?
+  sentAt               DateTime?
   // The unguessable token behind the public, no-login invoice link sent by
   // email -- same pattern as Quote.approvalToken/"/quote/[token]", just
   // read-only (an invoice needs no customer action, unlike a quote
   // approval). Generated the first time "Send by email" runs; reused after.
-  viewToken      String?          @unique
-  payments       InvoicePayment[]
-  timeline       TimelineEvent[]
-  lineItems      InvoiceLineItem[]
-  reminders      InvoiceReminder[]
+  viewToken            String?           @unique
+  payments             InvoicePayment[]
+  timeline             TimelineEvent[]
+  lineItems            InvoiceLineItem[]
+  reminders            InvoiceReminder[]
   // Phase 2A, section 5 -- "Pause chasing" on the detail page. Set, no
   // further chaser step ever fires for this invoice until cleared,
   // regardless of the sector's chasersEnabled or the customer's
   // doNotChase (which already covers the permanent case this is the
   // temporary/per-invoice version of).
-  chasersPausedAt DateTime?
+  chasersPausedAt      DateTime?
   // Phase 2A, section 2 -- lines are editable until the invoice is sent
   // or has a (non-deleted) payment; isInvoiceLocked in
   // src/lib/invoice-payment-math.ts is the one function that decides
@@ -900,7 +963,7 @@ model Invoice {
   // stored here -- the override itself needs no reason text at rest);
   // there is deliberately no automatic re-lock, so staff can keep editing
   // across more than one visit once unlocked.
-  editUnlocked   Boolean          @default(false)
+  editUnlocked         Boolean           @default(false)
   // Phase 2B, section 4 -- the Xero copy of this invoice. xeroInvoiceId is
   // unique when present (two CRM invoices can never point at the same Xero
   // invoice). xeroStatus is Xero's own status string as last seen (DRAFT,
@@ -910,23 +973,23 @@ model Invoice {
   // dates, reference) -- comparing it with the current invoice is how
   // "changed in the CRM after it went to Xero" is detected, without
   // guessing from timestamps.
-  xeroInvoiceId  String?          @unique
-  xeroStatus     String?
-  xeroSyncedAt   DateTime?
-  xeroSyncError  String?
-  xeroPushedHash String?
+  xeroInvoiceId        String?           @unique
+  xeroStatus           String?
+  xeroSyncedAt         DateTime?
+  xeroSyncError        String?
+  xeroPushedHash       String?
   // Section 5 -- set by the payment sync when something needs the owner's
   // eye ("Check CIS / short payment", or hand-recorded payments alongside
   // Xero ones); cleared by the next sync that finds it resolved.
-  xeroPaymentFlag String?
-  pdfUrl         String?
-  createdAt      DateTime      @default(now())
+  xeroPaymentFlag      String?
+  pdfUrl               String?
+  createdAt            DateTime          @default(now())
   // Soft delete ("void") — mirrors Customer.deletedAt / Job.deletedAt.
   // Invoices are financial records that must generally be retained (UK:
   // ~6 years), so this hides rather than erases — see the invoice void
   // action in invoice.service.ts.
-  deletedAt      DateTime?
-  deletedById    String?
+  deletedAt            DateTime?
+  deletedById          String?
 }
 
 // Phase 2A, section 2. onDelete: Cascade here (unlike InvoicePayment's
@@ -978,32 +1041,32 @@ model InvoiceReminder {
 // matches the no-explicit-onDelete convention used elsewhere on Invoice's
 // own customerId/jobId relations.
 model InvoicePayment {
-  id          String        @id @default(cuid())
-  invoiceId   String
-  invoice     Invoice       @relation(fields: [invoiceId], references: [id])
+  id            String        @id @default(cuid())
+  invoiceId     String
+  invoice       Invoice       @relation(fields: [invoiceId], references: [id])
   // Money received from the customer.
-  amount      Decimal       @db.Decimal(12, 2)
+  amount        Decimal       @db.Decimal(12, 2)
   // Money the contractor deducted under CIS before paying (section 4) --
   // zero for the large majority of invoices (domestic, or a commercial
   // customer who isn't a CIS contractor), but the status derivation always
   // counts amount + cisDeducted together as money "settled" against the
   // invoice, so a correctly-recorded CIS payment still reaches PAID.
-  cisDeducted Decimal       @default(0) @db.Decimal(12, 2)
-  paidOn      DateTime      @db.Date
-  method      PaymentMethod
-  reference   String?
-  source      PaymentSource @default(MANUAL)
+  cisDeducted   Decimal       @default(0) @db.Decimal(12, 2)
+  paidOn        DateTime      @db.Date
+  method        PaymentMethod
+  reference     String?
+  source        PaymentSource @default(MANUAL)
   // Phase 2B, section 5 -- for source XERO only: which Xero record this row
   // mirrors, unique when present so a re-sync can never count the same
   // money twice. A Xero PaymentID as-is; other kinds are prefixed:
   // "cn:<CreditNoteID>", "op:<OverpaymentID>", "pp:<PrepaymentID>", and
   // "cis:<InvoiceID>" for a CIS deduction inferred from a settled-short
   // CIS invoice. Null for every MANUAL payment.
-  xeroPaymentId String?     @unique
+  xeroPaymentId String?       @unique
   // Plain scalar (no relation) -- same convention as Job.deletedById.
-  createdById String?
-  createdAt   DateTime      @default(now())
-  deletedAt   DateTime?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  deletedAt     DateTime?
 
   @@index([invoiceId])
 }
@@ -1054,16 +1117,16 @@ model MarketingReminder {
 }
 
 model Campaign {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   name           String
   channel        Channel
   content        String
   tone           String?
-  aiGenerated    Boolean  @default(false)
+  aiGenerated    Boolean      @default(false)
   stats          Json?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime     @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -1118,20 +1181,20 @@ model JobHealthScore {
 // without touching the Json blob; `data` holds the rest of the digest that
 // fed the narrative in `summary`.
 model InsightReport {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   periodStart    DateTime
   periodEnd      DateTime
   summary        String
   data           Json
-  createdAt      DateTime @default(now())
+  createdAt      DateTime     @default(now())
 
   @@index([organisationId, createdAt])
 }
 
 model AuditLog {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   userId         String?
@@ -1141,7 +1204,7 @@ model AuditLog {
   before         Json?
   after          Json?
   ip             String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime     @default(now())
 }
 
 model PortalToken {
@@ -1173,7 +1236,7 @@ enum CertOwnerType {
 }
 
 model Certification {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
 
@@ -1191,8 +1254,8 @@ model Certification {
   // certificationSchema.refine() at the application layer, since Prisma
   // can't express "required when a sibling column has value X" at the DB
   // level.
-  userId String?
-  user   User?   @relation(fields: [userId], references: [id])
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id])
 
   issueDate  DateTime?
   expiryDate DateTime
@@ -1201,11 +1264,11 @@ model Certification {
   // to a signed URL at read time -- see resolveFileUrl in
   // certification.service.ts, same pattern as MediaFile.url in
   // media.service.ts.
-  fileUrl String?
-  notes   String?
+  fileUrl    String?
+  notes      String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- mirrors Customer.deletedAt / Job.deletedAt. Admin-only,
   // confirmed, per the brief -- enforced in the delete action, not here.
   deletedAt   DateTime?
@@ -1229,9 +1292,9 @@ model Certification {
 // ---------------------------------------------------------------------------
 
 model HotelGroup {
-  id             String  @id @default(cuid())
+  id             String          @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  organisation   Organisation    @relation(fields: [organisationId], references: [id])
   name           String
   contactName    String?
   contactEmail   String?
@@ -1239,8 +1302,8 @@ model HotelGroup {
   notes          String?
   properties     HotelProperty[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- mirrors Customer.deletedAt / Job.deletedAt. deletedById is
   // a plain scalar (no relation), same convention as Job.deletedById.
   // Deleting a group never cascades -- its properties survive untouched,
@@ -1259,16 +1322,16 @@ enum BathroomType {
 }
 
 model HotelProperty {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   hotelGroupId   String?
-  hotelGroup     HotelGroup? @relation(fields: [hotelGroupId], references: [id])
+  hotelGroup     HotelGroup?  @relation(fields: [hotelGroupId], references: [id])
   // Optional -- ties the property to the Customer actually invoiced, once
   // one exists. Left null for a prospect hotel that's being tracked (or
   // quoted) before any commercial relationship is recorded.
-  customerId String?
-  customer   Customer? @relation(fields: [customerId], references: [id])
+  customerId     String?
+  customer       Customer?    @relation(fields: [customerId], references: [id])
 
   name         String
   addressLine1 String
@@ -1300,16 +1363,16 @@ model HotelProperty {
   // room.service.ts) when null, so a premium colour-match property can be
   // priced higher without touching the global defaults. BATH_ONLY rooms are
   // priced the same as priceFullBathGbp -- see roomPriceGbp() for why.
-  priceFullBathGbp   Decimal? @db.Decimal(10, 2)
-  priceShowerOnlyGbp Decimal? @db.Decimal(10, 2)
+  priceFullBathGbp    Decimal? @db.Decimal(10, 2)
+  priceShowerOnlyGbp  Decimal? @db.Decimal(10, 2)
 
   resealIntervalMonths Int @default(36)
 
   notes String?
   rooms Room[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- mirrors Property.deletedAt. Never cascades: rooms and
   // their works history survive untouched, only the property's own
   // visibility (index/group/due-list pages) is hidden.
@@ -1334,26 +1397,26 @@ model Room {
   property   HotelProperty @relation(fields: [propertyId], references: [id])
 
   // String, not int -- hotels number rooms "12a", "G04", "Suite 2".
-  roomNumber   String
+  roomNumber      String
   // A label, not a relation -- "Ground", "1", "Annexe" -- deliberately no
   // Floor table (see the property page's floor grouping, done with a plain
   // groupBy over this string).
-  floor        String?
-  bathroomType BathroomType @default(FULL_BATH)
-  status       RoomStatus   @default(NOT_STARTED)
+  floor           String?
+  bathroomType    BathroomType @default(FULL_BATH)
+  status          RoomStatus   @default(NOT_STARTED)
   // Denormalised from the most recent completing visit (see
   // markRoomDone in room.service.ts) so the reseal-due query stays a cheap
   // scalar comparison instead of a correlated subquery per room.
   lastCompletedAt DateTime?
   // Preserves entry order within a floor (bulk-generated rooms keep the
   // order they were typed in, e.g. "101-124").
-  sortIndex Int     @default(0)
-  notes     String?
+  sortIndex       Int          @default(0)
+  notes           String?
 
   visits RoomVisit[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- same convention as HotelProperty.deletedAt. Visit history
   // is never deleted through normal UI even if the room record itself is.
   deletedAt   DateTime?
@@ -1381,18 +1444,18 @@ enum RoomWorkType {
 // field. A hotel gets resealed repeatedly over the years, and overwriting a
 // date would destroy the history that makes the reseal-due list possible.
 model RoomVisit {
-  id     String @id @default(cuid())
+  id     String  @id @default(cuid())
   roomId String
-  room   Room   @relation(fields: [roomId], references: [id])
+  room   Room    @relation(fields: [roomId], references: [id])
   // Optional -- ties a block of rooms to the Job they were invoiced under,
   // reusing the existing Job model rather than inventing a parallel one.
-  jobId String?
-  job   Job?    @relation(fields: [jobId], references: [id])
+  jobId  String?
+  job    Job?    @relation(fields: [jobId], references: [id])
 
   visitDate DateTime
   workType  RoomWorkType
 
-  linearMetres Decimal? @db.Decimal(8, 2)
+  linearMetres  Decimal? @db.Decimal(8, 2)
   // Snapshot of the price actually charged at the time -- deliberately never
   // recomputed from the property's current prices, so historical visits stay
   // accurate even after a property's rates change later.
@@ -1416,15 +1479,15 @@ enum RoomVisitPhotoKind {
 }
 
 model RoomVisitPhoto {
-  id          String    @id @default(cuid())
+  id          String             @id @default(cuid())
   roomVisitId String
-  roomVisit   RoomVisit @relation(fields: [roomVisitId], references: [id], onDelete: Cascade)
+  roomVisit   RoomVisit          @relation(fields: [roomVisitId], references: [id], onDelete: Cascade)
   // Private bucket (SUPABASE_STORAGE_BUCKET), served via a signed URL from
   // the existing storage helper -- see src/lib/storage/supabase.ts.
   storagePath String
   kind        RoomVisitPhotoKind
   caption     String?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime           @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -1435,13 +1498,13 @@ model RoomVisitPhoto {
 // ---------------------------------------------------------------------------
 
 model ScalePreset {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   // Label shown in the picker, e.g. "1:50". ratio is the N in 1:N -- always
   // a whole number in practice (architectural scales are never fractional).
-  label String
-  ratio Int
+  label          String
+  ratio          Int
 
   createdAt DateTime @default(now())
 
@@ -1450,7 +1513,7 @@ model ScalePreset {
 }
 
 model Takeoff {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
 
@@ -1485,8 +1548,8 @@ model Takeoff {
   files TakeoffFile[]
   notes TakeoffNote[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- mirrors Certification.deletedAt. Items and measurements
   // are not independently meaningful records (unlike the takeoff itself),
   // so they cascade with it at the DB level -- see TakeoffItem.
@@ -1509,11 +1572,11 @@ model TakeoffItem {
   takeoffId String
   takeoff   Takeoff @relation(fields: [takeoffId], references: [id], onDelete: Cascade)
 
-  name String
+  name          String
   // Hex colour (e.g. "#3C2263") -- drawn on the plan in this colour and
   // shown as a swatch in the side panel.
-  colour String
-  kind   TakeoffItemKind @default(LENGTH)
+  colour        String
+  kind          TakeoffItemKind @default(LENGTH)
   // The rate for THIS item -- defaulted from the rate card when created,
   // but a snapshot from then on so a saved takeoff stays reproducible even
   // if the rate card changes later (same reasoning as RoomVisit.priceGbp).
@@ -1522,8 +1585,8 @@ model TakeoffItem {
   // name stays historical, but every TS type/UI label calls it "rate" (or
   // "GBP/m" vs "GBP/item" depending on kind), never "pricePerMetre", to
   // avoid baking the LENGTH-only name into Part 2's COUNT-item code.
-  pricePerMetre Decimal @db.Decimal(10, 2)
-  sortOrder     Int     @default(0)
+  pricePerMetre Decimal         @db.Decimal(10, 2)
+  sortOrder     Int             @default(0)
 
   // Worst-case materials (Drawings Part 2) -- LENGTH items only. Null
   // means "use the organisation's TakeoffMaterialDefaults"; set any of the
@@ -1567,13 +1630,13 @@ model TakeoffMeasurement {
   takeoffFileId String?
   takeoffFile   TakeoffFile? @relation(fields: [takeoffFileId], references: [id])
 
-  pageNumber Int
-  type       TakeoffMeasurementType
+  pageNumber     Int
+  type           TakeoffMeasurementType
   // [{x,y}, ...] in PDF page-point space (zoom-independent -- see the
   // comment on Takeoff.pointsPerMetre above) -- 2 points for LENGTH, 2 or
   // more for CHAIN.
-  points Json
-  computedMetres Decimal @db.Decimal(10, 2)
+  points         Json
+  computedMetres Decimal                @db.Decimal(10, 2)
   label          String?
 
   createdAt DateTime @default(now())
@@ -1591,21 +1654,21 @@ model TakeoffMeasurement {
 // pre-existing TakeoffMeasurement was pointed at it (see this migration's
 // data backfill, below the DDL).
 model TakeoffFile {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   takeoffId      String
-  takeoff        Takeoff @relation(fields: [takeoffId], references: [id], onDelete: Cascade)
+  takeoff        Takeoff      @relation(fields: [takeoffId], references: [id], onDelete: Cascade)
 
-  name       String
-  fileUrl    String
-  pageCount  Int?
+  name           String
+  fileUrl        String
+  pageCount      Int?
   // Optional per-file scale override -- a drawing's scale (Takeoff.
   // pointsPerMetre) applies to every file by default; set this only when
   // one file (e.g. an elevation) was drawn at a different scale than the
   // rest. Null means "use the takeoff's scale", not "zero".
   pointsPerMetre Float?
-  sortOrder      Int     @default(0)
+  sortOrder      Int    @default(0)
 
   measurements TakeoffMeasurement[]
   notes        TakeoffNote[]
@@ -1620,7 +1683,7 @@ model TakeoffFile {
 // not tied to any item/measurement. x/y are in the same PDF page-point
 // space (unrotated, zoom-independent) as TakeoffMeasurement.points.
 model TakeoffNote {
-  id             String @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
   takeoffId      String
@@ -1628,10 +1691,10 @@ model TakeoffNote {
   takeoffFileId  String?
   takeoffFile    TakeoffFile? @relation(fields: [takeoffFileId], references: [id])
 
-  pageNumber Int
-  x          Float
-  y          Float
-  text       String
+  pageNumber  Int
+  x           Float
+  y           Float
+  text        String
   // Plain string, no relation -- same convention as Takeoff.deletedById:
   // informal attribution, not a enforced FK.
   createdById String?
@@ -1649,8 +1712,8 @@ model TakeoffNote {
 // organisationId. Used only for the materials list (tubes to buy); never
 // affects the customer's quote, which stays on measured metres.
 model TakeoffMaterialDefaults {
-  id             String @id @default(cuid())
-  organisationId String @unique
+  id             String       @id @default(cuid())
+  organisationId String       @unique
   organisation   Organisation @relation(fields: [organisationId], references: [id])
 
   jointWidthMm Int   @default(15)
@@ -1671,7 +1734,7 @@ model TakeoffMaterialDefaults {
 // takeoff or quote -- this table is only ever read from when creating a NEW
 // TakeoffItem.
 model TakeoffItemPreset {
-  id             String  @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
 
@@ -1683,8 +1746,8 @@ model TakeoffItemPreset {
   // overrides left null ("use the organisation default"), same as every
   // TakeoffItem did when these were first added there.
   kind          TakeoffItemKind @default(LENGTH)
-  pricePerMetre Decimal @db.Decimal(10, 2)
-  sortOrder     Int     @default(0)
+  pricePerMetre Decimal         @db.Decimal(10, 2)
+  sortOrder     Int             @default(0)
 
   // Worst-case materials overrides -- LENGTH only, null means "use the
   // organisation's TakeoffMaterialDefaults", same convention as the
@@ -1693,8 +1756,8 @@ model TakeoffItemPreset {
   overrideJointDepthMm Int?
   overrideWastePercent Float?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   // Soft delete -- mirrors Certification.deletedAt. Uniqueness of `name`
   // among non-deleted rows is enforced in takeoff-rate-card.service.ts, not
   // as a DB constraint -- Prisma 5's schema syntax has no partial-unique-
@@ -1764,37 +1827,37 @@ model XeroConnection {
 // app. Null = not chosen yet; a push refuses to run until the ones it needs
 // are set.
 enum XeroSendStatus {
-  DRAFT      // the owner or accountant approves it in Xero (default)
+  DRAFT // the owner or accountant approves it in Xero (default)
   AUTHORISED // goes straight in as Approved
 }
 
 enum XeroSendMode {
   ON_CUSTOMER_SEND // "Automatically when I send the invoice to the customer" (default)
-  MANUAL           // "Only when I click Send to Xero"
+  MANUAL // "Only when I click Send to Xero"
 }
 
 model XeroSettings {
-  id                   String         @id @default(cuid())
-  organisationId       String         @unique
-  organisation         Organisation   @relation(fields: [organisationId], references: [id])
+  id                     String         @id @default(cuid())
+  organisationId         String         @unique
+  organisation           Organisation   @relation(fields: [organisationId], references: [id])
   // Xero account codes, by InvoiceLineItem.cisCategory.
-  labourAccountCode    String?
-  materialsAccountCode String?
+  labourAccountCode      String?
+  materialsAccountCode   String?
   // Xero TaxType codes: used while not VAT registered; for VAT-registered
   // invoices; and for reverse-charge invoices (the owner's own choice).
-  noVatTaxType         String?
-  vatTaxType           String?
-  reverseChargeTaxType String?
-  sendStatus           XeroSendStatus @default(DRAFT)
-  sendMode             XeroSendMode   @default(ON_CUSTOMER_SEND)
-  brandingThemeId      String?
+  noVatTaxType           String?
+  vatTaxType             String?
+  reverseChargeTaxType   String?
+  sendStatus             XeroSendStatus @default(DRAFT)
+  sendMode               XeroSendMode   @default(ON_CUSTOMER_SEND)
+  brandingThemeId        String?
   // Organisation.vatRegistered as it was when this mapping was last saved
   // -- if it differs now, the settings card warns that the tax mapping
   // needs reviewing.
   savedWithVatRegistered Boolean?
-  updatedById          String? // plain scalar (no relation)
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  updatedById            String? // plain scalar (no relation)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
 }
 
 // Section 5 -- one row per full payment sync (the 08:00 cron, or Sync now

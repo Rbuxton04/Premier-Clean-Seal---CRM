@@ -517,6 +517,9 @@ async function main() {
       email: "roman@premiercleanandseal.co.uk",
       role: "ADMIN",
       roles: ["ADMIN", "TECHNICIAN"],
+      // Phase 3 -- only on first creation; afterwards "Works on the tools"
+      // is the owner's own choice on Settings -> Staff, never re-set here.
+      isOperative: true,
     },
   });
   console.log("Ensured Roman's account is ADMIN + TECHNICIAN.");

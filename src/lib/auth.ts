@@ -11,7 +11,11 @@ export const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KE
 // role is the legacy single-role column, kept only for display/back-compat.
 // roles is the source of truth for every permission check -- see
 // hasRole()/hasAnyRole() in src/lib/permissions.ts.
-export type CurrentUser = { id: string; clerkId: string | null; name: string; email: string; role: Role; roles: Role[]; active: boolean };
+export type CurrentUser = {
+  id: string; clerkId: string | null; name: string; email: string; role: Role; roles: Role[]; active: boolean;
+  /** Phase 3 -- "Works on the tools" (My day, own holidays). */
+  isOperative: boolean;
+};
 
 // Dev mode has no real staff records, so every action is attributed to a
 // synthetic ADMIN who is also a TECHNICIAN (mirrors the real owner account's
@@ -25,11 +29,26 @@ const DEV_USER: CurrentUser = {
   role: "ADMIN",
   roles: ["ADMIN", "TECHNICIAN"],
   active: true,
+  isOperative: true,
 };
+
+/**
+ * Open dev mode only (no Clerk keys): DEV_USER_ID can name a real User row to
+ * act as -- e.g. a technician, to see their My day and assigned jobs while
+ * developing locally. Ignored entirely once Clerk is configured.
+ */
+async function devUser(): Promise<CurrentUser> {
+  const id = process.env.DEV_USER_ID;
+  if (!id) return DEV_USER;
+  const user = await db.user.findUnique({ where: { id } }).catch(() => null);
+  if (!user) return DEV_USER;
+  const roles = user.roles.length > 0 ? user.roles : [user.role];
+  return { id: user.id, clerkId: user.clerkId, name: user.name, email: user.email, role: user.role, roles, active: user.active, isOperative: user.isOperative };
+}
 
 /** Resolves the signed-in staff member, or null if unauthenticated / deactivated / not yet synced. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  if (!clerkEnabled) return DEV_USER;
+  if (!clerkEnabled) return devUser();
 
   const clerkUser = await clerkCurrentUser();
   if (!clerkUser) return null;
@@ -59,5 +78,5 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   // (should never happen -- seed and every writer keep the two in sync).
   const roles = user.roles.length > 0 ? user.roles : [user.role];
 
-  return { id: user.id, clerkId: user.clerkId, name: user.name, email: user.email, role: user.role, roles, active: user.active };
+  return { id: user.id, clerkId: user.clerkId, name: user.name, email: user.email, role: user.role, roles, active: user.active, isOperative: user.isOperative };
 }

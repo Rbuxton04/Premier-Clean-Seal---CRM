@@ -6,6 +6,7 @@ import { updateUserRolesSchema } from "@/validators/staff";
 import { requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 import { getUser, updateUserRoles, setUserActive } from "@/services/user.service";
+import { setUserOperative } from "@/services/crew.service";
 
 export type StaffFormState = { ok: boolean; message: string } | null;
 
@@ -54,4 +55,29 @@ export async function setUserActiveAction(userId: string, active: boolean): Prom
   });
 
   revalidatePath("/settings/staff");
+}
+
+/** Phase 3 -- "Works on the tools": who counts for scheduling and utilisation. */
+export async function setUserOperativeAction(userId: string, isOperative: boolean): Promise<StaffFormState> {
+  try {
+    const actor = await requireAdmin();
+    const before = await getUser(userId);
+    if (!before) return { ok: false, message: "Staff member not found." };
+    await setUserOperative(userId, Boolean(isOperative));
+    await writeAudit({
+      userId: actor.id,
+      action: "UPDATE",
+      resource: "user.isOperative",
+      resourceId: userId,
+      before: { isOperative: before.isOperative },
+      after: { isOperative: Boolean(isOperative) },
+      ip: headers().get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+    });
+    revalidatePath("/settings/staff");
+    revalidatePath("/calendar");
+    return { ok: true, message: isOperative ? "Works on the tools" : "Not on the tools" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
 }

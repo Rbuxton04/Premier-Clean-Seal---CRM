@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { roles, roleLabels } from "@/validators/staff";
-import { updateUserRolesAction, setUserActiveAction, type StaffFormState } from "./actions";
+import { updateUserRolesAction, setUserActiveAction, setUserOperativeAction, type StaffFormState } from "./actions";
 import type { StaffListItem } from "@/services/user.service";
 
 // Multi-select: a user can hold several roles at once (e.g. an owner who is
@@ -35,6 +35,27 @@ function RoleCell({ member }: { member: StaffListItem }) {
   );
 }
 
+/** Phase 3 -- "Works on the tools": counts for scheduling and utilisation. */
+function OperativeToggle({ member }: { member: StaffListItem }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <Checkbox
+        defaultChecked={member.isOperative}
+        disabled={pending}
+        aria-label={`${member.name} works on the tools`}
+        onChange={(e) => {
+          const next = e.currentTarget.checked;
+          startTransition(async () => {
+            await setUserOperativeAction(member.id, next);
+          });
+        }}
+      />
+      {pending ? "Saving…" : "Works on the tools"}
+    </label>
+  );
+}
+
 export function StaffTable({ staff, currentUserId }: { staff: StaffListItem[]; currentUserId: string }) {
   const [pending, startTransition] = useTransition();
 
@@ -45,6 +66,7 @@ export function StaffTable({ staff, currentUserId }: { staff: StaffListItem[]; c
           <TableHead>Name</TableHead>
           <TableHead>Email</TableHead>
           <TableHead>Roles</TableHead>
+          <TableHead>On the tools</TableHead>
           <TableHead>Status</TableHead>
           <TableHead>Joined</TableHead>
           <TableHead />
@@ -58,6 +80,7 @@ export function StaffTable({ staff, currentUserId }: { staff: StaffListItem[]; c
             </TableCell>
             <TableCell className="text-sm text-muted-foreground">{m.email}</TableCell>
             <TableCell><RoleCell member={m} /></TableCell>
+            <TableCell><OperativeToggle member={m} /></TableCell>
             <TableCell>
               <Badge variant={m.active ? "success" : "warning"}>{m.active ? "Active" : "Deactivated"}</Badge>
             </TableCell>

@@ -43,6 +43,8 @@ export default async function StaffPage() {
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           New staff are added automatically the first time they sign in with Clerk, starting as Read only until you
           promote them here. Deactivating someone blocks sign-in immediately without deleting their history.
+          Tick <strong>Works on the tools</strong> for everyone who does jobs (directors included): only they appear on
+          the calendar and crew pickers, and count towards utilisation.
         </p>
       </div>
 

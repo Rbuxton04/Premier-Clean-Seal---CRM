@@ -69,6 +69,8 @@ backup you can trust.
    Xero account/tax-rate mapping and send options; no secrets),
    `xeroSyncLogs` (Phase 2B, section 5 -- one row per payment-sync run:
    when, cron or Sync now, OK/failed, counts and the error text),
+   `staffAbsences` (Phase 3, section 1 -- operatives' holidays, training
+   and other days off, including soft-deleted ones),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -83,6 +85,8 @@ backup you can trust.
    `invoiceReminders` all reference `invoices` -- restore each after that.
    `xeroConnections`, `xeroSettings` and `xeroSyncLogs` reference only
    `organisations` -- restore any of them any time after that.
+   `staffAbsences` references `organisations` and `users` -- restore it
+   after both.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real
@@ -107,9 +111,10 @@ backup you can trust.
    restore, open Settings -> Integrations and press **Reconnect Xero**.
    Every invoice's `xeroInvoiceId` and payment's `xeroPaymentId` link is
    restored as normal, so nothing is pushed twice after reconnecting.
-7. `WeatherCache` is deliberately not in the backup (see the comment in
-   `snapshotAllTables()`) — it's just a geocoded-forecast cache, not
-   business data, and repopulates itself as the map/calendar views run.
+7. `WeatherCache` and `BankHolidayCache` are deliberately not in the
+   backup (see the comments in `snapshotAllTables()`) — one is a
+   geocoded-forecast cache, the other a copy of GOV.UK's bank holiday list
+   (Phase 3); neither is business data and both refill themselves.
 8. Confirm row counts match the original and spot-check a customer record
    end to end (profile, properties, a quote, a job, its tags).
 

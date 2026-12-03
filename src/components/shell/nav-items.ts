@@ -1,6 +1,7 @@
 import {
   LayoutDashboard, Inbox, Users, FileText, Wrench, CalendarDays,
   Images, FolderOpen, Layers, Receipt, ShieldCheck, Megaphone, Sparkles, Search, Map, PoundSterling, Building2, FileBadge, Ruler,
+  Palmtree,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Role } from "@prisma/client";
@@ -31,6 +32,8 @@ export const navGroups: NavGroup[] = [
       { href: "/properties", label: "Properties", icon: Building2 },
       { href: "/calendar", label: "Calendar", icon: CalendarDays },
       { href: "/map", label: "Map", icon: Map },
+      // Phase 3 -- Admin/Office manage everyone's; technicians add their own holidays (allow-list below).
+      { href: "/days-off", label: "Days off", icon: Palmtree, roles: ["ADMIN", "OFFICE"] },
     ],
   },
   {
@@ -65,7 +68,7 @@ export const navGroups: NavGroup[] = [
 // hotel corridor's rooms done/snag/no-access as the day's work happens is
 // exactly the field use case this feature is built for. Certifications is
 // included read-only so a technician can check their own CSCS/DBS expiry.
-const TECHNICIAN_ALLOWED_HREFS = new Set(["/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents"]);
+const TECHNICIAN_ALLOWED_HREFS = new Set(["/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents", "/days-off"]);
 
 /** Single-role visibility rule that visibleNavGroups() unions across all of a user's roles — most-permissive wins. */
 function roleCanSeeItem(role: Role, item: NavItem): boolean {

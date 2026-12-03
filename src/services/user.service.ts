@@ -12,6 +12,8 @@ export type StaffListItem = {
   role: Role;
   roles: Role[];
   active: boolean;
+  /** Phase 3 -- "Works on the tools". */
+  isOperative: boolean;
   createdAt: Date;
 };
 
