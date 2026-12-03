@@ -26,6 +26,9 @@ import { CustomerDocumentsPanel } from "./documents-panel";
 import { PortalPanel } from "./portal-panel";
 import { GdprPanel } from "./gdpr-panel";
 import { DeleteCustomerButton } from "../delete-customer-button";
+import { isXeroLinked } from "@/services/xero-connection.service";
+import { xeroContactUrl } from "@/lib/xero/config";
+import { XeroContactPanel } from "./xero-contact-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +44,8 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
   const isAdmin = hasRole(currentUser, "ADMIN");
   const canSeeInvoices = canViewFinancials(currentUser?.roles ?? []);
   const invoices = canSeeInvoices ? await listInvoices({ customerId: customer.id }).catch(() => []) : [];
+  // Phase 2B, section 3 -- nothing Xero-related shows unless Xero is connected.
+  const showXero = canSeeInvoices && (await isXeroLinked().catch(() => false));
 
   const stat = (label: string, value: string) => (
     <div className="rounded-lg border bg-card px-4 py-3">
@@ -84,6 +89,15 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
         {stat("Jobs", String(customer._count.jobs))}
         {stat("Quotes", String(customer._count.quotes))}
       </div>
+
+      {showXero && (
+        <XeroContactPanel
+          customerId={customer.id}
+          xeroContactId={customer.xeroContactId}
+          xeroContactName={customer.xeroContactName}
+          xeroContactUrl={customer.xeroContactId ? xeroContactUrl(customer.xeroContactId) : null}
+        />
+      )}
 
       <Card>
         <CardContent className="pt-5">

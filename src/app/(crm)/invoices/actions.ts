@@ -2,6 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
+import * as XeroInvoices from "@/services/xero-invoice.service";
+import * as XeroSync from "@/services/xero-sync.service";
+import { z } from "zod";
 import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
 import { bulkMarkPaidSchema } from "@/validators/invoice-payment";
@@ -20,11 +23,14 @@ export async function deleteInvoiceAction(id: string): Promise<RecordActionResul
     if (!invoice) return { ok: false, message: "Invoice not found." };
 
     await InvoiceService.softDeleteInvoice(id, actor.id);
+    // Phase 2B, section 4 -- a Draft in Xero is deleted too; an approved
+    // one is left for the owner to void in Xero (the note says so).
+    const xeroNote = await XeroInvoices.handleCrmVoidInXero(id);
     const { userId, ip } = await actorContext();
-    await writeAudit({ userId, action: "DELETE", resource: "invoice", resourceId: id, before: { invoiceNumber: invoice.invoiceNumber }, ip });
+    await writeAudit({ userId, action: "DELETE", resource: "invoice", resourceId: id, before: { invoiceNumber: invoice.invoiceNumber }, after: xeroNote ? { xero: xeroNote } : undefined, ip });
     revalidatePath("/invoices");
     revalidatePath("/settings/deleted");
-    return { ok: true, message: "Voided" };
+    return { ok: true, message: xeroNote ? `Voided. ${xeroNote}` : "Voided" };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
@@ -64,7 +70,11 @@ export async function bulkMarkInvoicesPaidAction(_prev: BulkMarkPaidState, formD
     });
     if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
 
-    const result = await InvoiceService.bulkMarkInvoicesPaid(parsed.data.invoiceIds, parsed.data.paidOn, parsed.data.method, user.id);
+    // Phase 2B, section 5 -- Xero-linked invoices take their payments from Xero; never mark them paid by hand.
+    const fromXero = await XeroSync.filterXeroPaymentInvoices(parsed.data.invoiceIds);
+    const markable = parsed.data.invoiceIds.filter((id) => !fromXero.has(id));
+    if (markable.length === 0) return { ok: false, message: "The selected invoices are linked to Xero -- record their payments in Xero, then sync." };
+    const result = await InvoiceService.bulkMarkInvoicesPaid(markable, parsed.data.paidOn, parsed.data.method, user.id);
     const { userId, ip } = await actorContext();
     await writeAudit({
       userId, action: "CREATE", resource: "invoice.payment.bulk", resourceId: null,
@@ -75,7 +85,37 @@ export async function bulkMarkInvoicesPaidAction(_prev: BulkMarkPaidState, formD
     revalidatePath("/dashboard");
 
     const skippedNote = result.skipped.length > 0 ? ` (${result.skipped.length} already paid, skipped)` : "";
-    return { ok: true, message: `Marked ${result.marked} invoice${result.marked === 1 ? "" : "s"} as paid${skippedNote}` };
+    const xeroNote = fromXero.size > 0 ? ` (${fromXero.size} linked to Xero, skipped -- their payments come from Xero)` : "";
+    return { ok: true, message: `Marked ${result.marked} invoice${result.marked === 1 ? "" : "s"} as paid${skippedNote}${xeroNote}` };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+const bulkSendSchema = z.array(z.string().min(1).max(100)).min(1, "Select at least one invoice.").max(100);
+
+export type BulkSendToXeroResult = { ok: boolean; message: string };
+
+/** Phase 2B, section 4 -- the invoices list's "Send selected to Xero". */
+export async function bulkSendToXeroAction(invoiceIds: string[]): Promise<BulkSendToXeroResult> {
+  try {
+    await requirePermission("invoices", "update");
+    const parsed = bulkSendSchema.safeParse(invoiceIds);
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Select at least one invoice." };
+    const result = await XeroInvoices.pushInvoicesToXero(parsed.data);
+    const { userId, ip } = await actorContext();
+    await writeAudit({
+      userId, ip, action: "SEND", resource: "invoice.xero.bulk",
+      after: result.outcomes.map((o) => (o.ok ? { invoice: o.invoiceNumber, result: o.action, contact: o.contactEvent } : { invoice: o.invoiceNumber, result: o.reason, message: o.message })),
+    });
+    revalidatePath("/invoices");
+    const problems = result.outcomes.filter((o) => !o.ok);
+    const detail = problems.slice(0, 3).map((o) => `${o.invoiceNumber}: ${o.ok ? "" : o.message}`).join(" ");
+    return {
+      ok: problems.length === 0,
+      message: `${result.sent} sent or updated in Xero${problems.length ? `, ${problems.length} need attention. ${detail}${problems.length > 3 ? " ..." : ""}` : "."}`,
+    };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;

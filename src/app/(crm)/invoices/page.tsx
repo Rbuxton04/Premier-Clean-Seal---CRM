@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Sector } from "@prisma/client";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +9,7 @@ import type { InvoiceListItem } from "@/services/invoice.service";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewFinancials, hasRole } from "@/lib/permissions";
 import { InvoicesTable } from "./invoices-table";
+import { isXeroLinked } from "@/services/xero-connection.service";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
 import { InvoiceFilters } from "./invoice-filters";
@@ -15,7 +17,7 @@ import { invoicePeriodPresets, resolveInvoicePeriod, type InvoicePeriodPreset } 
 
 export const dynamic = "force-dynamic";
 
-type InvoicesSearchParams = { period?: string; from?: string; to?: string; customerId?: string; status?: string; q?: string };
+type InvoicesSearchParams = { period?: string; from?: string; to?: string; customerId?: string; status?: string; q?: string; xero?: string };
 
 async function loadInvoices(searchParams: InvoicesSearchParams, sector?: Sector) {
   const preset = (invoicePeriodPresets.find((p) => p === searchParams.period) ?? "all") as InvoicePeriodPreset;
@@ -23,10 +25,11 @@ async function loadInvoices(searchParams: InvoicesSearchParams, sector?: Sector)
   const status = paymentStatuses.find((s) => s === searchParams.status);
   const customerId = searchParams.customerId || undefined;
   const q = searchParams.q || undefined;
+  const xeroFlagged = searchParams.xero === "flagged";
 
   try {
     const [invoices, customers] = await Promise.all([
-      listInvoices({ from: range.from, to: range.to, customerId, status, q, sector }),
+      listInvoices({ from: range.from, to: range.to, customerId, status, q, sector, xeroFlagged }),
       listCustomers(),
     ]);
     return { invoices, customers, dbOnline: true as const };
@@ -49,10 +52,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
     );
   }
   const isAdmin = hasRole(user, "ADMIN");
+  const xeroOn = await isXeroLinked().catch(() => false);
   const sectorFilter = await getSectorFilter();
   const { invoices, customers, dbOnline } = await loadInvoices(searchParams, sectorFilter ?? undefined);
   const hasFilters = Boolean(
-    (searchParams.period && searchParams.period !== "all") || searchParams.customerId || searchParams.status || searchParams.q
+    (searchParams.period && searchParams.period !== "all") || searchParams.customerId || searchParams.status || searchParams.q || searchParams.xero === "flagged"
   );
 
   return (
@@ -76,6 +80,12 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
             Showing {invoices.length} invoice{invoices.length === 1 ? "" : "s"}
             {hasFilters ? " matching your filters" : ""}.
           </p>
+          {searchParams.xero === "flagged" && (
+            <p className="text-xs text-amber-700">
+              Only invoices the Xero payment sync flagged for a check.{" "}
+              <Link href="/invoices" className="text-primary underline">Show all invoices</Link>
+            </p>
+          )}
         </>
       )}
 
@@ -85,7 +95,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Inv
             {hasFilters ? "No invoices match your filters." : "No invoices yet — these are raised automatically when a job is completed."}
           </p>
         ) : (
-          <InvoicesTable invoices={invoices} isAdmin={isAdmin} />
+          <InvoicesTable invoices={invoices} isAdmin={isAdmin} xeroOn={xeroOn} />
         )
       )}
     </div>

@@ -24,6 +24,13 @@ import { LineItemsEditor } from "./line-items-editor";
 import { PoNumberField } from "./po-number-field";
 import { ReverseChargeToggle } from "./reverse-charge-toggle";
 import { ChaseControls } from "./chase-controls";
+import { XeroInvoicePanel } from "./xero-invoice-panel";
+import { XeroStatusChip } from "@/components/xero/xero-status-chip";
+import { isXeroLinked } from "@/services/xero-connection.service";
+import { getInvoiceXeroView, CHANGED_AFTER_APPROVAL_MESSAGE } from "@/services/xero-invoice.service";
+import { xeroInvoiceUrl } from "@/lib/xero/config";
+import { lightSyncInvoiceIfStale } from "@/services/xero-sync.service";
+import { XeroPaymentsNotice } from "./xero-payments-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +54,10 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     );
   }
 
+  // Phase 2B, section 5 -- a linked invoice quietly re-reads its payments
+  // from Xero first (debounced to once per 5 minutes, never more than ~5s,
+  // never fails the page). A no-op when Xero isn't connected.
+  await lightSyncInvoiceIfStale(params.id);
   const invoice = await getInvoice(params.id);
   if (!invoice) notFound();
   const isAdmin = hasRole(user, "ADMIN");
@@ -58,6 +69,10 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     invoice.payments.map((p) => ({ amount: Number(p.amount), cisDeducted: Number(p.cisDeducted), paidOn: p.paidOn, deletedAt: p.deletedAt }))
   );
   const timeline = await getInvoiceTimeline(invoice.id);
+  // Phase 2B -- nothing Xero-related renders unless Xero is connected.
+  const xeroOn = await isXeroLinked().catch(() => false);
+  const xeroView = xeroOn ? await getInvoiceXeroView(invoice.id) : null;
+  const paymentsFromXero = Boolean(xeroView?.linked);
 
   const isOverdue = (invoice.status === "UNPAID" || invoice.status === "PARTIALLY_PAID") && new Date(invoice.dueDate) < new Date();
   const locked = isInvoiceLineEditLocked(invoice, activePayments.length > 0);
@@ -76,6 +91,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               {isOverdue ? "Overdue" : paymentStatusLabels[invoice.status as keyof typeof paymentStatusLabels] ?? invoice.status}
             </Badge>
             {derived.overpaid && <Badge variant="warning">Overpaid</Badge>}
+            {xeroView && <XeroStatusChip xeroInvoiceId={xeroView.xeroInvoiceId} xeroStatus={xeroView.xeroStatus} xeroSyncError={xeroView.xeroSyncError} xeroPaymentFlag={invoice.xeroPaymentFlag} />}
           </div>
           {isAdmin && (
             <RecordActionButton
@@ -84,7 +100,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               variant="destructive"
               icon={<Trash2 className="h-3.5 w-3.5" />}
               confirmMessage={`Are you sure you want to void/delete invoice ${invoice.invoiceNumber}? It will be hidden but can be restored by an admin.`}
-              action={() => deleteInvoiceAction(invoice.id)}
+              action={deleteInvoiceAction.bind(null, invoice.id)}
               redirectTo="/invoices"
             />
           )}
@@ -160,11 +176,34 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               hasBeenSent={Boolean(invoice.sentAt)}
               poRequiredButMissing={invoice.customer.poRequired && !invoice.poNumber}
             />
-            <MarkPaidForm invoiceId={invoice.id} balance={derived.balance} />
+            {!paymentsFromXero && <MarkPaidForm invoiceId={invoice.id} balance={derived.balance} />}
             {org?.vatRegistered && <ReverseChargeToggle invoiceId={invoice.id} reverseCharge={invoice.reverseCharge} />}
           </CardContent>
         </Card>
       </div>
+
+      {xeroView && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Xero</CardTitle></CardHeader>
+          <CardContent>
+            <XeroInvoicePanel
+              invoiceId={invoice.id}
+              customerId={invoice.customer.id}
+              xeroUrl={xeroView.xeroInvoiceId ? xeroInvoiceUrl(xeroView.xeroInvoiceId) : null}
+              view={{
+                linked: xeroView.linked,
+                xeroStatus: xeroView.xeroStatus,
+                xeroSyncedAt: xeroView.xeroSyncedAt ? xeroView.xeroSyncedAt.toISOString() : null,
+                xeroSyncError: xeroView.xeroSyncError,
+                changedSincePush: xeroView.changedSincePush,
+                changedAfterApproval: xeroView.changedAfterApproval,
+              }}
+              isAdmin={isAdmin}
+              changedAfterApprovalMessage={CHANGED_AFTER_APPROVAL_MESSAGE}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {Boolean(invoice.sentAt) && (derived.status === "UNPAID" || derived.status === "PARTIALLY_PAID") && (
         <Card>
@@ -178,13 +217,22 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
       <Card>
         <CardHeader><CardTitle className="text-sm">Payments</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <PaymentsTable invoiceId={invoice.id} payments={invoice.payments} />
-          <RecordPaymentForm
-            invoiceId={invoice.id}
-            balance={derived.balance}
-            cisApplies={invoice.cisApplies}
-            cisExpected={invoice.cisDeductionExpected != null ? Number(invoice.cisDeductionExpected) : undefined}
-          />
+          <PaymentsTable invoiceId={invoice.id} payments={invoice.payments} paymentsFromXero={paymentsFromXero} />
+          {paymentsFromXero ? (
+            <XeroPaymentsNotice
+              invoiceId={invoice.id}
+              xeroUrl={xeroView?.xeroInvoiceId ? xeroInvoiceUrl(xeroView.xeroInvoiceId) : null}
+              syncedAt={xeroView?.xeroSyncedAt ? xeroView.xeroSyncedAt.toISOString() : null}
+              flag={invoice.xeroPaymentFlag}
+            />
+          ) : (
+            <RecordPaymentForm
+              invoiceId={invoice.id}
+              balance={derived.balance}
+              cisApplies={invoice.cisApplies}
+              cisExpected={invoice.cisDeductionExpected != null ? Number(invoice.cisDeductionExpected) : undefined}
+            />
+          )}
         </CardContent>
       </Card>
 

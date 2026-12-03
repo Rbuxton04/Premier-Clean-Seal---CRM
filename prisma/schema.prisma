@@ -93,6 +93,9 @@ model Organisation {
   takeoffNotes       TakeoffNote[]
   takeoffMaterialDefaults TakeoffMaterialDefaults?
   sectorDefaults          SectorDefaults[]
+  xeroConnections         XeroConnection[]
+  xeroSettings            XeroSettings?
+  xeroSyncLogs            XeroSyncLog[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -240,6 +243,13 @@ model Customer {
   paymentTermsDays        Int?
   paymentTermsEndOfMonth  Boolean @default(false)
   doNotChase              Boolean @default(false)
+  // Phase 2B, section 3 -- the Xero contact this customer's invoices go
+  // to. Set by an exact match (single email/name hit), the user picking
+  // one, or "Create new in Xero" -- never by silently creating a
+  // duplicate. xeroContactName is Xero's own name for it, cached for
+  // display so the customer page needn't call Xero to show it.
+  xeroContactId           String?
+  xeroContactName         String?
 
   properties     Property[]
   enquiries      Enquiry[]
@@ -891,6 +901,24 @@ model Invoice {
   // there is deliberately no automatic re-lock, so staff can keep editing
   // across more than one visit once unlocked.
   editUnlocked   Boolean          @default(false)
+  // Phase 2B, section 4 -- the Xero copy of this invoice. xeroInvoiceId is
+  // unique when present (two CRM invoices can never point at the same Xero
+  // invoice). xeroStatus is Xero's own status string as last seen (DRAFT,
+  // SUBMITTED, AUTHORISED, PAID, VOIDED, DELETED). xeroSyncError holds the
+  // last push/sync problem in plain English (null = fine). xeroPushedHash
+  // is a fingerprint of exactly what was last sent (lines, accounts, tax,
+  // dates, reference) -- comparing it with the current invoice is how
+  // "changed in the CRM after it went to Xero" is detected, without
+  // guessing from timestamps.
+  xeroInvoiceId  String?          @unique
+  xeroStatus     String?
+  xeroSyncedAt   DateTime?
+  xeroSyncError  String?
+  xeroPushedHash String?
+  // Section 5 -- set by the payment sync when something needs the owner's
+  // eye ("Check CIS / short payment", or hand-recorded payments alongside
+  // Xero ones); cleared by the next sync that finds it resolved.
+  xeroPaymentFlag String?
   pdfUrl         String?
   createdAt      DateTime      @default(now())
   // Soft delete ("void") — mirrors Customer.deletedAt / Job.deletedAt.
@@ -965,6 +993,13 @@ model InvoicePayment {
   method      PaymentMethod
   reference   String?
   source      PaymentSource @default(MANUAL)
+  // Phase 2B, section 5 -- for source XERO only: which Xero record this row
+  // mirrors, unique when present so a re-sync can never count the same
+  // money twice. A Xero PaymentID as-is; other kinds are prefixed:
+  // "cn:<CreditNoteID>", "op:<OverpaymentID>", "pp:<PrepaymentID>", and
+  // "cis:<InvoiceID>" for a CIS deduction inferred from a settled-short
+  // CIS invoice. Null for every MANUAL payment.
+  xeroPaymentId String?     @unique
   // Plain scalar (no relation) -- same convention as Job.deletedById.
   createdById String?
   createdAt   DateTime      @default(now())
@@ -1669,4 +1704,122 @@ model TakeoffItemPreset {
   deletedById String?
 
   @@index([organisationId, deletedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2B -- Xero sync
+// ---------------------------------------------------------------------------
+
+// Section 1. One row per connect attempt; "the" connection is the newest
+// row with disconnectedAt null (src/services/xero-connection.service.ts is
+// the only writer, and it disconnects any other active row inside the
+// same transaction before activating a new one -- a partial unique index
+// would say this in SQL, but Prisma can't express one, so it's enforced
+// there instead). Disconnecting wipes both token columns and keeps the row
+// as history.
+//
+// accessTokenEnc/refreshTokenEnc are AES-256-GCM ciphertext (see
+// src/lib/xero/token-crypto.ts) -- never logged, never sent to the
+// browser, and deliberately left OUT of the daily backup (see
+// snapshotAllTables in backup.service.ts and docs/BACKUPS.md): a restore
+// simply needs "Reconnect Xero" afterwards.
+//
+// tenantId null means "tokens received, organisation not picked yet" --
+// pendingTenants then holds the choices the connections endpoint returned
+// (tenant/connection ids and names only, no secrets).
+model XeroConnection {
+  id               String       @id @default(cuid())
+  organisationId   String
+  organisation     Organisation @relation(fields: [organisationId], references: [id])
+  // The id of this connection on Xero's side (GET /connections), used to
+  // remove just this connection on Disconnect.
+  xeroConnectionId String?
+  tenantId         String?
+  tenantName       String?
+  pendingTenants   Json?
+  accessTokenEnc   String?
+  refreshTokenEnc  String?
+  expiresAt        DateTime?
+  scopes           String?
+  connectedById    String? // plain scalar (no relation) -- same convention as Job.deletedById
+  connectedAt      DateTime     @default(now())
+  lastSyncAt       DateTime?
+  lastError        String?
+  // Set when a token refresh is refused (refresh token expired/revoked) --
+  // the settings card then shows Reconnect instead of Sync now.
+  needsReconnect   Boolean      @default(false)
+  disconnectedAt   DateTime?
+  disconnectedById String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([organisationId, disconnectedAt])
+}
+
+// Section 2 -- how CRM invoices map onto the connected Xero organisation.
+// Its own one-row-per-organisation table rather than columns on
+// XeroConnection, so a disconnect/reconnect keeps the owner's choices.
+// Every code here is one the owner picked from a dropdown loaded live from
+// Xero (accounts, tax rates, branding themes) -- none are invented by this
+// app. Null = not chosen yet; a push refuses to run until the ones it needs
+// are set.
+enum XeroSendStatus {
+  DRAFT      // the owner or accountant approves it in Xero (default)
+  AUTHORISED // goes straight in as Approved
+}
+
+enum XeroSendMode {
+  ON_CUSTOMER_SEND // "Automatically when I send the invoice to the customer" (default)
+  MANUAL           // "Only when I click Send to Xero"
+}
+
+model XeroSettings {
+  id                   String         @id @default(cuid())
+  organisationId       String         @unique
+  organisation         Organisation   @relation(fields: [organisationId], references: [id])
+  // Xero account codes, by InvoiceLineItem.cisCategory.
+  labourAccountCode    String?
+  materialsAccountCode String?
+  // Xero TaxType codes: used while not VAT registered; for VAT-registered
+  // invoices; and for reverse-charge invoices (the owner's own choice).
+  noVatTaxType         String?
+  vatTaxType           String?
+  reverseChargeTaxType String?
+  sendStatus           XeroSendStatus @default(DRAFT)
+  sendMode             XeroSendMode   @default(ON_CUSTOMER_SEND)
+  brandingThemeId      String?
+  // Organisation.vatRegistered as it was when this mapping was last saved
+  // -- if it differs now, the settings card warns that the tax mapping
+  // needs reviewing.
+  savedWithVatRegistered Boolean?
+  updatedById          String? // plain scalar (no relation)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+}
+
+// Section 5 -- one row per full payment sync (the 08:00 cron, or Sync now
+// on the settings card). The settings card shows the last 20; the chasers
+// and the dashboard read the newest one to decide whether today's sync
+// can be trusted. Single-invoice refreshes (opening an invoice page) are
+// not logged here -- they record on the invoice itself (xeroSyncedAt).
+enum XeroSyncTrigger {
+  CRON
+  MANUAL
+}
+
+model XeroSyncLog {
+  id              String          @id @default(cuid())
+  organisationId  String
+  organisation    Organisation    @relation(fields: [organisationId], references: [id])
+  trigger         XeroSyncTrigger
+  startedAt       DateTime        @default(now())
+  finishedAt      DateTime?
+  ok              Boolean         @default(false)
+  invoicesChecked Int             @default(0)
+  paymentsAdded   Int             @default(0)
+  paymentsRemoved Int             @default(0)
+  invoicesFlagged Int             @default(0)
+  error           String?
+
+  @@index([organisationId, startedAt])
 }

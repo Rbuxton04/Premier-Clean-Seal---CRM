@@ -4,10 +4,14 @@
 // docs/DATABASE_CHANGES.md and render.yaml's premier-crm-daily-cron.
 // No dependencies -- uses Node 20's built-in fetch only.
 //
-// Order: backup, then marketing, then invoice chasers (Phase 2A, section
-// 5 -- a no-op for every org until a sector's chasersEnabled is switched
-// on in Settings), every day; insights only on Mondays (UTC), matching
-// its old weekly-only schedule. Each call is independent -- one failing
+// Order: backup, then marketing, then the Xero payment sync (Phase 2B,
+// section 5 -- "skipped: not connected" until Xero is connected), then
+// invoice chasers (Phase 2A, section 5 -- a no-op for every org until a
+// sector's chasersEnabled is switched on in Settings), every day. The Xero
+// sync deliberately runs before the chasers so payments recorded in Xero
+// yesterday stop today's chasers; if it fails, the chasers skip every
+// Xero-linked invoice rather than chase on stale data. Insights runs only
+// on Mondays (UTC), matching its old weekly-only schedule. Each call is independent -- one failing
 // must not skip the others -- and gets one retry after a short wait,
 // since the free web service sleeps when idle and the first request of
 // the day can be slow to wake it.
@@ -61,6 +65,7 @@ async function main() {
   const results = [];
   results.push(await run("/api/cron/backup"));
   results.push(await run("/api/cron/marketing"));
+  results.push(await run("/api/cron/xero-sync")); // must stay before invoice-chasers
   results.push(await run("/api/cron/invoice-chasers"));
 
   const isMonday = new Date().getUTCDay() === 1;

@@ -62,6 +62,13 @@ backup you can trust.
    Phase 2A, section 1), `invoiceLineItems` (the lines each invoice is
    made of -- Phase 2A, section 2), `invoiceReminders` (one row per
    chaser step ever attempted against an invoice -- Phase 2A, section 5),
+   `xeroConnections` (Phase 2B, section 1 -- the Xero connection history:
+   organisation, who connected it and when, last sync, disconnects --
+   **with the two token columns deliberately left out**, see below),
+   `xeroSettings` (Phase 2B, section 2 -- one row per organisation: the
+   Xero account/tax-rate mapping and send options; no secrets),
+   `xeroSyncLogs` (Phase 2B, section 5 -- one row per payment-sync run:
+   when, cron or Sync now, OK/failed, counts and the error text),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -74,6 +81,8 @@ backup you can trust.
    those -- restore any of the three any time
    after `organisations`. `invoicePayments`, `invoiceLineItems` and
    `invoiceReminders` all reference `invoices` -- restore each after that.
+   `xeroConnections`, `xeroSettings` and `xeroSyncLogs` reference only
+   `organisations` -- restore any of them any time after that.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real
@@ -90,10 +99,18 @@ backup you can trust.
    implicit join table directly. Restore it by looping the array and calling
    `db.customer.update({ where: { id: customerId }, data: { tags: { connect: tagIds.map((id) => ({ id })) } } })`
    for each entry.
-6. `WeatherCache` is deliberately not in the backup (see the comment in
+6. **Xero tokens are never in a backup.** `XeroConnection.accessTokenEnc`
+   and `refreshTokenEnc` are excluded by an explicit `select` in
+   `snapshotAllTables()` (even though they're encrypted at rest), so a
+   backup file can never be used to act on the company's Xero account.
+   Restored `xeroConnections` rows therefore have no tokens: after a
+   restore, open Settings -> Integrations and press **Reconnect Xero**.
+   Every invoice's `xeroInvoiceId` and payment's `xeroPaymentId` link is
+   restored as normal, so nothing is pushed twice after reconnecting.
+7. `WeatherCache` is deliberately not in the backup (see the comment in
    `snapshotAllTables()`) — it's just a geocoded-forecast cache, not
    business data, and repopulates itself as the map/calendar views run.
-7. Confirm row counts match the original and spot-check a customer record
+8. Confirm row counts match the original and spot-check a customer record
    end to end (profile, properties, a quote, a job, its tags).
 
 ## What this doesn't cover

@@ -4,6 +4,7 @@ import { clerkEnabled } from "@/lib/auth";
 import { isSupabaseStorageConfigured } from "@/lib/storage/supabase";
 import { isResendConfigured } from "@/lib/email/resend";
 import { getLastBackupAt } from "@/services/backup.service";
+import { getXeroStatus } from "@/services/xero-connection.service";
 
 export type ReadinessStatus = "green" | "amber" | "red";
 export type ReadinessItem = { id: string; label: string; status: ReadinessStatus; detail: string; howToFix?: string };
@@ -11,10 +12,11 @@ export type ReadinessItem = { id: string; label: string; status: ReadinessStatus
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function computeReadiness(): Promise<ReadinessItem[]> {
-  const [adminCount, auditLogCount, lastBackupAt] = await Promise.all([
+  const [adminCount, auditLogCount, lastBackupAt, xero] = await Promise.all([
     db.user.count({ where: { organisationId: ORG_ID, roles: { has: "ADMIN" }, active: true } }),
     db.auditLog.count({ where: { organisationId: ORG_ID } }),
     getLastBackupAt(),
+    getXeroStatus(),
   ]);
 
   const twilioConfigured = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM);
@@ -103,6 +105,28 @@ export async function computeReadiness(): Promise<ReadinessItem[]> {
       ? { id: "twilio", label: "SMS (Twilio)", status: "green", detail: "SMS reminders are enabled." }
       : { id: "twilio", label: "SMS (Twilio)", status: "amber", detail: "Twilio isn't configured — SMS channels are skipped.", howToFix: "Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM." }
   );
+
+  // Phase 2B -- optional. Amber (never red) when not set up: the app runs
+  // exactly as it did after Phase 2A without it.
+  if (xero.state === "not-configured") {
+    items.push({
+      id: "xero",
+      label: "Xero sync (optional)",
+      status: "amber",
+      detail: `Xero isn't set up -- invoices and payments are managed in the CRM only. ${xero.configProblem ?? ""}`.trim(),
+      howToFix: "Optional: set XERO_CLIENT_ID, XERO_CLIENT_SECRET and XERO_TOKEN_KEY, then Settings -> Integrations -> Connect Xero.",
+    });
+  } else if (xero.state === "connected") {
+    items.push({ id: "xero", label: "Xero sync (optional)", status: "green", detail: `Connected to ${xero.connection?.tenantName ?? "Xero"}.` });
+  } else {
+    items.push({
+      id: "xero",
+      label: "Xero sync (optional)",
+      status: "amber",
+      detail: xero.state === "needs-reconnect" ? "Xero needs reconnecting -- syncing is paused." : "Xero is set up but not connected yet.",
+      howToFix: "Settings -> Integrations -> Connect (or Reconnect) Xero.",
+    });
+  }
 
   items.push(
     cronSecretSet

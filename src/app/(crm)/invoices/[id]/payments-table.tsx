@@ -8,7 +8,12 @@ import { RecordActionButton } from "@/components/record-action-button";
 import { undoPaymentAction } from "./actions";
 import type { InvoicePaymentItem } from "@/services/invoice.service";
 
-export function PaymentsTable({ invoiceId, payments }: { invoiceId: string; payments: InvoicePaymentItem[] }) {
+export function PaymentsTable({ invoiceId, payments, paymentsFromXero = false }: {
+  invoiceId: string;
+  payments: InvoicePaymentItem[];
+  /** Phase 2B, section 5 -- rows the Xero sync owns show "From Xero" instead of Undo. */
+  paymentsFromXero?: boolean;
+}) {
   if (payments.length === 0) {
     return <p className="text-sm text-muted-foreground">No payments recorded yet.</p>;
   }
@@ -35,7 +40,9 @@ export function PaymentsTable({ invoiceId, payments }: { invoiceId: string; paym
             <TableCell>{p.reference || "—"}</TableCell>
             <TableCell>
               {p.deletedAt ? (
-                <Badge variant="outline">Undone</Badge>
+                <Badge variant="outline">{p.source === "XERO" ? "Removed in Xero" : "Undone"}</Badge>
+              ) : p.source === "XERO" && paymentsFromXero ? (
+                <Badge variant="secondary">From Xero</Badge>
               ) : (
                 <RecordActionButton
                   label="Undo"

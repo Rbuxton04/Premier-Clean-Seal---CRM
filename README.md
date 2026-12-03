@@ -108,6 +108,91 @@ a formal qualified e-signature service.
 - **Deposit payment is a stub.** The approval page shows the deposit amount with a disabled
   "Pay deposit" button — real card payment needs Stripe (or another PSP), a later milestone.
 
+## Xero sync (Phase 2B, optional)
+
+Invoices are created once, here, and appear in Xero without retyping;
+payments reconciled in Xero flow back so status, chasers and revenue stay
+right. Entirely optional: with no `XERO_*` variables set (or set but not
+connected), the app behaves exactly as it did after Phase 2A -- no Xero
+buttons or chips on invoices, manual payment recording works, and the
+`xero-sync` cron answers `skipped: not connected`.
+
+- **Env vars (web service only, never committed):** `XERO_CLIENT_ID`,
+  `XERO_CLIENT_SECRET` (from the Xero app at developer.xero.com -> My Apps ->
+  New app -> **Web app**), and `XERO_TOKEN_KEY` -- a random 32-byte key that
+  encrypts the Xero tokens at rest (AES-256-GCM). Generate one with:
+
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ```
+
+  Changing `XERO_TOKEN_KEY` later makes the saved tokens unreadable -- the
+  settings card then asks for **Reconnect Xero**; nothing else is lost.
+- **Redirect URI** on the Xero app must be exactly `${APP_URL}/api/xero/callback`
+  (e.g. `https://app.premiercleanandseal.co.uk/api/xero/callback`).
+- **Scopes requested** (Xero's granular scopes, required for apps created
+  on or after 2 March 2026): `offline_access accounting.invoices
+  accounting.payments.read accounting.contacts accounting.settings.read`.
+- **Connect** in Settings -> Integrations (Admin only). Tokens are stored
+  encrypted, never logged, never sent to the browser, and never written to
+  a backup (see `docs/BACKUPS.md`).
+- **Mapping** (Settings -> Integrations, once connected): the Xero sales
+  account for labour lines and for materials lines (both default to the
+  organisation's standard Sales account), the tax rate while not VAT
+  registered (defaults to Xero's "No VAT"), the VAT and reverse-charge
+  rates (owner's choice), Draft (default) or Approved, automatic on
+  customer send (default) or manual, and an optional branding theme.
+  Nothing is sent to Xero until the mapping has been saved once. Turning
+  VAT registration on or off afterwards shows a "review the tax mapping"
+  warning.
+- **Contacts:** the first time a customer's invoice goes to Xero, the
+  CRM searches Xero by email, then by name/company. A single exact match
+  is linked automatically (noted in the audit log); several, or only
+  similar ones, stop and ask (pick one or "Create new in Xero"); a new
+  contact is only created when Xero has nothing similar. The customer page
+  shows the linked contact with Change / Unlink.
+- **Sending invoices:** an ACCREC invoice with the CRM's own number, the
+  PO as Reference, issue/due dates, one line per CRM line (account by
+  labour/materials, the mapped tax rate) and the deposit deduction as a
+  negative line, as Draft or Approved per the mapping. CIS is never a
+  line -- the invoice goes at full value and the deduction is recorded
+  when payment comes back. Triggers: automatically on customer send
+  (default), the Send to Xero button on the invoice page, or "Send
+  selected to Xero" on the invoices list. Never sent twice: a linked
+  invoice is updated or left alone, Xero is searched for the same number
+  before a first create, and every create carries an Idempotency-Key.
+- **After a push:** editing a CRM invoice whose Xero copy is still Draft
+  updates the draft; if it's Approved/Paid, the invoice page warns
+  "Changed in the CRM after it was approved in Xero" with Open in Xero.
+  Voiding in the CRM deletes a Xero Draft, or asks the owner to void an
+  approved one in Xero.
+- **Link existing Xero invoices** (Settings -> Integrations, run once):
+  matches unlinked CRM invoices to Xero invoices by number and contact,
+  shows them for confirmation (only confident ones pre-ticked), and only
+  sends unmatched old invoices if selected.
+- **Payments back from Xero:** once an invoice is linked, Xero is the
+  source of truth for its payments (bank reconciliation happens there).
+  The invoice page shows "Payments come from Xero" with Sync now instead
+  of Record payment / Mark paid (both are also refused server-side, and
+  Xero-sourced payments can't be undone here). Payments, applied credit
+  notes, overpayments and prepayments become payment rows with source
+  XERO and the Xero ID (unique, so a re-sync never double counts); a
+  payment deleted in Xero is soft-deleted here; status is re-derived the
+  usual way. CIS: if a CIS invoice is settled in Xero for less than its
+  total and the difference is within GBP 1 of the expected deduction, the
+  difference is recorded as CIS deducted; any other short payment is
+  flagged "Check CIS / short payment". Runs daily from the cron
+  (`/api/cron/xero-sync`, before the chasers), from Sync now on
+  Settings -> Integrations (which also lists the last 20 runs) and on an
+  invoice, and quietly (at most every 5 minutes) when an invoice is
+  opened. If a sync fails, the dashboard shows a red alert and the chasers
+  skip every Xero-linked invoice until a sync succeeds.
+- **Xero's own CIS settings:** if the organisation uses Xero's UK CIS
+  features, the contractor contacts and organisation CIS settings are set
+  up in Xero by the owner/accountant -- this app doesn't change them.
+- **Plan:** Xero's free developer Starter plan (up to 5 connections) is
+  enough for one business connecting its own organisation.
+
 ## Deploying to Render
 
 The live setup is two Render services; `render.yaml` declares no database:
@@ -117,8 +202,9 @@ The live setup is two Render services; `render.yaml` declares no database:
   `docs/DATABASE_CHANGES.md`), apply pending migrations, seed, build.
 - **`premier-crm-daily-cron`** (cron job, Starter plan — Render has no free
   cron plan) — fires once a day at 08:00 UTC and calls the backup,
-  marketing-reminder and invoice-chasers endpoints every day (the last of
-  these is a no-op until a sector's chasers are switched on in Settings),
+  marketing-reminder, Xero payment sync (skipped until Xero is connected)
+  and invoice-chasers endpoints every day (the last of these is a no-op
+  until a sector's chasers are switched on in Settings),
   plus the weekly insights endpoint on Mondays (`scripts/run-crons.mjs`).
 
 **The database is Supabase Postgres, not a Render database.** `render.yaml`
