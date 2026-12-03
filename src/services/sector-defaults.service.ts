@@ -1,6 +1,7 @@
-import type { Sector } from "@prisma/client";
+import type { Sector, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
+import type { ChaserStep } from "@/lib/chaser-math";
 
 // Sector Phase 1, section 5 -- per-sector overrides of what used to be flat
 // org-wide numbers (or, for invoice due days, a number hardcoded directly
@@ -17,6 +18,10 @@ export type SectorDefaultsRecord = {
   warrantyMonths: number | null;
   reminderMonths: number | null;
   marketingRemindersEnabled: boolean;
+  /** Phase 2A, section 5 -- off by default; the owner switches it on. */
+  chasersEnabled: boolean;
+  /** Null means "nothing configured yet" -- the chaser cron treats that the same as chasersEnabled: false. */
+  chaserSteps: ChaserStep[] | null;
 };
 
 function toRecord(row: {
@@ -27,6 +32,8 @@ function toRecord(row: {
   warrantyMonths: number | null;
   reminderMonths: number | null;
   marketingRemindersEnabled: boolean;
+  chasersEnabled: boolean;
+  chaserSteps: Prisma.JsonValue;
 }): SectorDefaultsRecord {
   return {
     sector: row.sector,
@@ -36,12 +43,17 @@ function toRecord(row: {
     warrantyMonths: row.warrantyMonths,
     reminderMonths: row.reminderMonths,
     marketingRemindersEnabled: row.marketingRemindersEnabled,
+    chasersEnabled: row.chasersEnabled,
+    chaserSteps: Array.isArray(row.chaserSteps) ? (row.chaserSteps as unknown as ChaserStep[]) : null,
   };
 }
 
 /** The literal values the section-5 migration seeds every org with -- used only as a last-resort fallback if a sector's row is somehow missing (it shouldn't be, post-migration), so a lookup never throws. */
 function fallbackRecord(sector: Sector): SectorDefaultsRecord {
-  return { sector, quoteTerms: null, depositPercent: null, invoiceDueDays: 14, warrantyMonths: null, reminderMonths: null, marketingRemindersEnabled: true };
+  return {
+    sector, quoteTerms: null, depositPercent: null, invoiceDueDays: 14, warrantyMonths: null, reminderMonths: null,
+    marketingRemindersEnabled: true, chasersEnabled: false, chaserSteps: null,
+  };
 }
 
 /** Both sectors' rows, keyed by sector -- what the Settings page and the quote builder's prefill both need. */
@@ -77,4 +89,13 @@ export async function updateSectorDefaults(sector: Sector, data: SectorDefaultsU
     create: { organisationId: ORG_ID, sector, ...data },
   });
   return toRecord(row);
+}
+
+/** Phase 2A, section 5 -- a separate update path from updateSectorDefaults above, so the Settings -> Invoicing page's chaser card can't accidentally clobber the Settings -> Sector defaults page's own fields (or vice versa). */
+export async function updateChaserSettings(sector: Sector, chasersEnabled: boolean, chaserSteps: ChaserStep[]): Promise<void> {
+  await db.sectorDefaults.upsert({
+    where: { organisationId_sector: { organisationId: ORG_ID, sector } },
+    update: { chasersEnabled, chaserSteps: chaserSteps as unknown as Prisma.InputJsonValue },
+    create: { organisationId: ORG_ID, sector, invoiceDueDays: 14, chasersEnabled, chaserSteps: chaserSteps as unknown as Prisma.InputJsonValue },
+  });
 }

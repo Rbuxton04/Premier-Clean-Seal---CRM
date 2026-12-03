@@ -159,6 +159,9 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
                         sector: customer.sector,
                         poRequired: customer.poRequired,
                         cisContractor: customer.cisContractor,
+                        paymentTermsDays: customer.paymentTermsDays,
+                        paymentTermsEndOfMonth: customer.paymentTermsEndOfMonth,
+                        doNotChase: customer.doNotChase,
                       }}
                     />
                   </div>

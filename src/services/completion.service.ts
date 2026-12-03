@@ -10,6 +10,7 @@ import { decrementStockForUsage } from "@/services/materials.service";
 import { getSectorDefault } from "@/services/sector-defaults.service";
 import { computeTotalsFromLines, lineTotal } from "@/lib/invoice-line-math";
 import { computeCisSnapshot } from "@/lib/cis-math";
+import { resolveInvoiceDueDate, paymentTermsInWords } from "@/lib/due-date-math";
 
 function addMonths(d: Date, months: number): Date {
   const result = new Date(d);
@@ -219,8 +220,13 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
   // an already-issued invoice's CIS treatment).
   const cis = computeCisSnapshot(job.customer.cisContractor, lines, org.cisStatus, totals.total);
   const invoiceNumber = await nextDocumentNumber(ORG_ID, "invoice");
-  const dueDate = new Date(actualEnd);
-  dueDate.setDate(dueDate.getDate() + sectorDefault.invoiceDueDays);
+  // Phase 2A, section 5 -- replaces the Phase 1 seam (sector default
+  // only): the customer's own payment terms now win when set.
+  const dueDate = resolveInvoiceDueDate(
+    actualEnd,
+    { paymentTermsDays: job.customer.paymentTermsDays, paymentTermsEndOfMonth: job.customer.paymentTermsEndOfMonth },
+    sectorDefault.invoiceDueDays
+  );
 
   const invoice = await db.invoice.create({
     data: {
@@ -266,6 +272,15 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
       vatRatePercent: totals.vatRatePercent,
       vatAmount: totals.vatAmount,
       amount: totals.total,
+      paymentTermsWords: paymentTermsInWords(
+        { paymentTermsDays: job.customer.paymentTermsDays, paymentTermsEndOfMonth: job.customer.paymentTermsEndOfMonth },
+        job.customer.paymentTermsDays ?? sectorDefault.invoiceDueDays
+      ),
+      // Bank details are left empty here -- this cached copy is best-effort
+      // only and never actually served (see the invoice.service.ts
+      // comment on getInvoicePdfBuffer); every real download/email
+      // regenerates fresh with the owner's current bank details.
+      bankDetailsLines: [],
     });
     if (isSupabaseStorageConfigured()) {
       const pdfUrl = await uploadFile(`invoices/${invoiceNumber}.pdf`, buffer, "application/pdf");

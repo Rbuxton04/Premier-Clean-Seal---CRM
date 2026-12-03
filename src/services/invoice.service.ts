@@ -9,6 +9,8 @@ import { formatGBP } from "@/lib/utils";
 import { deriveInvoiceStatus, type PaymentForStatus } from "@/lib/invoice-payment-math";
 import { computeTotalsFromLines } from "@/lib/invoice-line-math";
 import { splitLinesByCisCategory } from "@/lib/cis-math";
+import { resolveInvoiceDueDate, paymentTermsInWords } from "@/lib/due-date-math";
+import { getSectorDefault } from "@/services/sector-defaults.service";
 
 // Explicit hand-written return types — see the Prisma typing note in
 // customer.service.ts. Invoice has no organisationId column of its own, so
@@ -75,6 +77,8 @@ export type InvoiceDetail = {
   amountDueAfterCis: unknown;
   /** Phase 2A, section 4.8 -- VAT domestic reverse charge seam. */
   reverseCharge: boolean;
+  /** Phase 2A, section 5 -- "Pause chasing" on the detail page. */
+  chasersPausedAt: Date | null;
   dueDate: Date;
   paidAt: Date | null;
   sentAt: Date | null;
@@ -82,7 +86,10 @@ export type InvoiceDetail = {
   editUnlocked: boolean;
   pdfUrl: string | null;
   createdAt: Date;
-  customer: { id: string; name: string; company: string | null; email: string | null; poRequired: boolean };
+  customer: {
+    id: string; name: string; company: string | null; email: string | null; poRequired: boolean;
+    paymentTermsDays: number | null; paymentTermsEndOfMonth: boolean;
+  };
   job: {
     id: string;
     jobNumber: string;
@@ -100,7 +107,7 @@ const listInclude = {
 };
 
 const detailInclude = {
-  customer: { select: { id: true, name: true, company: true, email: true, poRequired: true } },
+  customer: { select: { id: true, name: true, company: true, email: true, poRequired: true, paymentTermsDays: true, paymentTermsEndOfMonth: true } },
   job: {
     select: {
       id: true,
@@ -290,8 +297,19 @@ export async function restoreInvoice(id: string): Promise<void> {
  * only). So an edited invoice's PDF is correct the moment it's
  * downloaded, with no separate "regenerate" step needed.
  */
+function bankDetailsLinesFor(org: { bankAccountName: string | null; bankSortCode: string | null; bankAccountNumber: string | null; paymentInstructions: string | null }): string[] {
+  const lines: string[] = [];
+  if (org.bankAccountName) lines.push(`Account name: ${org.bankAccountName}`);
+  if (org.bankSortCode) lines.push(`Sort code: ${org.bankSortCode}`);
+  if (org.bankAccountNumber) lines.push(`Account number: ${org.bankAccountNumber}`);
+  if (org.paymentInstructions) lines.push(org.paymentInstructions);
+  return lines;
+}
+
 export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffer> {
   const org = await getOrgSettings();
+  const sectorDefault = await getSectorDefault(invoice.sector);
+  const resolvedDays = invoice.customer.paymentTermsDays ?? sectorDefault.invoiceDueDays;
   const data: InvoicePdfData = {
     invoiceNumber: invoice.invoiceNumber,
     jobNumber: invoice.job?.jobNumber ?? null,
@@ -319,6 +337,11 @@ export async function getInvoicePdfBuffer(invoice: InvoiceDetail): Promise<Buffe
         }
       : undefined,
     reverseChargeWording: invoice.reverseCharge ? org.reverseChargeWording : null,
+    paymentTermsWords: paymentTermsInWords(
+      { paymentTermsDays: invoice.customer.paymentTermsDays, paymentTermsEndOfMonth: invoice.customer.paymentTermsEndOfMonth },
+      resolvedDays
+    ),
+    bankDetailsLines: bankDetailsLinesFor(org),
   };
   return renderInvoicePdfBuffer(data);
 }
@@ -503,6 +526,12 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
   }
 
   const refreshed = (await getInvoice(id))!;
+  const orgForPayment = await getOrgSettings();
+  const bankLines = bankDetailsLinesFor(orgForPayment);
+  const paymentDetailsHtml = bankLines.length > 0
+    ? `<div style="margin:16px 0; padding:12px; background:#F5F3FA; border-radius:6px; font-size:13px;">${bankLines.map((l) => `<p style="margin:0;">${l}</p>`).join("")}</div>`
+    : "";
+
   let cisHtml = "";
   if (refreshed.cisApplies) {
     const org = await getOrgSettings();
@@ -529,7 +558,7 @@ export async function sendInvoice(id: string): Promise<SendInvoiceResult> {
       dueDateFormatted: invoice.dueDate.toLocaleDateString("en-GB"),
       poNumber: invoice.poNumber,
       viewUrl,
-      paymentDetailsHtml: "",
+      paymentDetailsHtml,
       cisHtml,
       pdfBuffer: buffer,
     });
@@ -682,4 +711,36 @@ export async function unlockInvoiceForEditing(invoiceId: string): Promise<Unlock
     data: { customerId: invoice.customerId, jobId: invoice.jobId, invoiceId, type: "INVOICE_UNLOCKED", title: `Invoice ${invoice.invoiceNumber} unlocked for editing` },
   });
   return { invoiceNumber: invoice.invoiceNumber };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2A, section 5 -- payment terms, recomputed on an unsent invoice
+// when the customer's own terms change (resolveInvoiceDueDate is the
+// same function completion.service.ts uses at creation).
+// ---------------------------------------------------------------------------
+
+export async function recomputeDueDatesForCustomer(customerId: string): Promise<number> {
+  const customer = await db.customer.findUniqueOrThrow({
+    where: { id: customerId },
+    select: { paymentTermsDays: true, paymentTermsEndOfMonth: true },
+  });
+  // Never touches a sent invoice -- the due date on something already in
+  // the customer's hands must never move retroactively.
+  const invoices = await db.invoice.findMany({
+    where: { customerId, sentAt: null, deletedAt: null },
+    select: { id: true, sector: true, createdAt: true },
+  });
+
+  let updated = 0;
+  for (const inv of invoices) {
+    const sectorDefault = await getSectorDefault(inv.sector);
+    const dueDate = resolveInvoiceDueDate(
+      inv.createdAt,
+      { paymentTermsDays: customer.paymentTermsDays, paymentTermsEndOfMonth: customer.paymentTermsEndOfMonth },
+      sectorDefault.invoiceDueDays
+    );
+    await db.invoice.update({ where: { id: inv.id }, data: { dueDate } });
+    updated++;
+  }
+  return updated;
 }

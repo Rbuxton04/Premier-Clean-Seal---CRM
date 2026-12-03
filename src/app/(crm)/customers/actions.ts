@@ -6,6 +6,7 @@ import { customerSchema, customerCreateSchema, changeCustomerSectorSchema, prope
 import { workLogSchema } from "@/validators/work-log";
 import { sendPortalLinkSchema } from "@/validators/portal";
 import * as CustomerService from "@/services/customer.service";
+import { recomputeDueDatesForCustomer } from "@/services/invoice.service";
 import * as PropertyService from "@/services/property.service";
 import * as PortalService from "@/services/portal.service";
 import { requireAdmin, ForbiddenError } from "@/lib/permissions";
@@ -53,6 +54,9 @@ export async function updateCustomerAction(id: string, _prev: FormState, formDat
     marketingSms: formData.get("marketingSms") === "on",
     poRequired: formData.get("poRequired") === "on",
     cisContractor: formData.get("cisContractor") === "on",
+    paymentTermsDays: formData.get("paymentTermsDays") || null,
+    paymentTermsEndOfMonth: formData.get("paymentTermsEndOfMonth") === "on",
+    doNotChase: formData.get("doNotChase") === "on",
   });
   if (!parsed.success) return { ok: false, message: "Please fix the errors below.", errors: fieldErrors(parsed.error) };
 
@@ -68,8 +72,22 @@ export async function updateCustomerAction(id: string, _prev: FormState, formDat
     after: parsed.data,
     ip,
   });
+
+  // Phase 2A, section 5 -- terms changed: recompute the due date on every
+  // still-unsent invoice for this customer (resolveInvoiceDueDate is the
+  // same function completion.service.ts uses at creation).
+  let termsMessage = "";
+  if (
+    before &&
+    (before.paymentTermsDays !== parsed.data.paymentTermsDays || before.paymentTermsEndOfMonth !== parsed.data.paymentTermsEndOfMonth)
+  ) {
+    const updated = await recomputeDueDatesForCustomer(id);
+    if (updated > 0) termsMessage = ` -- due date updated on ${updated} unsent invoice${updated === 1 ? "" : "s"}`;
+  }
+
   revalidatePath(`/customers/${id}`);
-  return { ok: true, message: "Customer updated" };
+  revalidatePath("/invoices");
+  return { ok: true, message: `Customer updated${termsMessage}` };
 }
 
 export type OpenRecordsState = { quotes: number; jobs: number } | null;

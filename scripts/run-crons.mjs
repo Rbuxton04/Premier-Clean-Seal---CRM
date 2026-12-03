@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Runs the three cron-triggered endpoints from one paid cron job instead of
-// three free ones -- Render has no free plan for cron services. See
+// Runs the cron-triggered endpoints from one paid cron job instead of one
+// free one per endpoint -- Render has no free plan for cron services. See
 // docs/DATABASE_CHANGES.md and render.yaml's premier-crm-daily-cron.
 // No dependencies -- uses Node 20's built-in fetch only.
 //
-// Order: backup, then marketing, every day; insights only on Mondays (UTC),
-// matching its old weekly-only schedule. Each call is independent -- one
-// failing must not skip the others -- and gets one retry after a short
-// wait, since the free web service sleeps when idle and the first request
-// of the day can be slow to wake it.
+// Order: backup, then marketing, then invoice chasers (Phase 2A, section
+// 5 -- a no-op for every org until a sector's chasersEnabled is switched
+// on in Settings), every day; insights only on Mondays (UTC), matching
+// its old weekly-only schedule. Each call is independent -- one failing
+// must not skip the others -- and gets one retry after a short wait,
+// since the free web service sleeps when idle and the first request of
+// the day can be slow to wake it.
 
 const APP_URL = process.env.APP_URL;
 const CRON_SECRET = process.env.CRON_SECRET;
@@ -59,6 +61,7 @@ async function main() {
   const results = [];
   results.push(await run("/api/cron/backup"));
   results.push(await run("/api/cron/marketing"));
+  results.push(await run("/api/cron/invoice-chasers"));
 
   const isMonday = new Date().getUTCDay() === 1;
   if (isMonday) {

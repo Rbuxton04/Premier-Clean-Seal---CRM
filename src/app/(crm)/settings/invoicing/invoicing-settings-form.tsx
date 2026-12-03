@@ -20,6 +20,10 @@ type Props = {
     cisStatus: "NOT_REGISTERED" | "STANDARD" | "GROSS" | null;
     vatRegistered: boolean;
     reverseChargeWording: string | null;
+    bankAccountName: string | null;
+    bankSortCode: string | null;
+    bankAccountNumber: string | null;
+    paymentInstructions: string | null;
   };
 };
 
@@ -95,6 +99,34 @@ export function InvoicingSettingsForm({ defaults }: Props) {
               <option value="STANDARD">Standard registration (20% deducted)</option>
               <option value="GROSS">Gross payment status (0% deducted)</option>
             </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Bank details &amp; payment instructions</CardTitle>
+          <CardDescription>
+            Your own RECEIVING details -- printed on invoices and in payment emails so customers know
+            where to pay. All nullable, never filled in for you.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="bankAccountName">Account name</Label>
+            <Input id="bankAccountName" name="bankAccountName" defaultValue={defaults.bankAccountName ?? ""} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="bankSortCode">Sort code</Label>
+            <Input id="bankSortCode" name="bankSortCode" defaultValue={defaults.bankSortCode ?? ""} placeholder="6 digits" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="bankAccountNumber">Account number</Label>
+            <Input id="bankAccountNumber" name="bankAccountNumber" defaultValue={defaults.bankAccountNumber ?? ""} placeholder="8 digits" />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="paymentInstructions">Payment instructions</Label>
+            <Textarea id="paymentInstructions" name="paymentInstructions" rows={2} defaultValue={defaults.paymentInstructions ?? ""} placeholder="e.g. Please use the invoice number as the reference" />
           </div>
         </CardContent>
       </Card>

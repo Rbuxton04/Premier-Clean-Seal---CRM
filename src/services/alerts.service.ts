@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { formatGBP } from "@/lib/utils";
 import { daysUntil } from "@/services/certification.service";
+import { getOverdueChaserSummary } from "@/services/chaser.service";
 
 // Reusable server-side aggregation for the dashboard "Alerts & Updates" box.
 // A handful of targeted queries (no N+1) -- certifications, overdue
@@ -79,10 +80,7 @@ async function overdueInvoiceAlerts(now: Date, sector?: Sector): Promise<AlertIt
       severity: "red",
       category: "invoice",
       message: `Invoice ${inv.invoiceNumber} overdue by ${overdueDays} day${overdueDays === 1 ? "" : "s"} (${formatGBP(Number(inv.amount))})`,
-      // There's no /invoices/[id] detail route -- deep-link via the
-      // Invoices page's own search box (src/app/(crm)/invoices/page.tsx)
-      // instead, which already filters by invoice number.
-      href: `/invoices?q=${encodeURIComponent(inv.invoiceNumber)}`,
+      href: `/invoices/${inv.id}`,
       urgencyDays: -overdueDays,
     };
   });
@@ -147,17 +145,32 @@ async function uninvoicedJobAlerts(sector?: Sector): Promise<AlertItem[]> {
  * -- always lower priority, never competing with the primary alerts for the
  * top of the list, per the brief's "keep these optional/secondary".
  */
+/** Phase 2A, section 5 -- one summary line, not one per invoice (overdueInvoiceAlerts above already lists each one individually). */
+async function overdueChaserSummaryAlert(sector?: Sector): Promise<AlertItem[]> {
+  const summary = await getOverdueChaserSummary(sector);
+  if (summary.overdueCount === 0) return [];
+  return [{
+    id: "overdue-chaser-summary",
+    severity: "amber",
+    category: "invoice",
+    message: `Overdue: ${summary.overdueCount} invoice${summary.overdueCount === 1 ? "" : "s"}, ${formatGBP(summary.overdueAmount)} (${summary.chasedThisWeek} chased this week)`,
+    href: "/finance/outstanding",
+    urgencyDays: 0,
+  }];
+}
+
 export async function getAlerts(sector?: Sector): Promise<AlertItem[]> {
   const now = new Date();
   // Certifications are staff CSCS/DBS records, not sector work -- never
   // filtered, per the brief's "Certifications... are not filtered".
-  const [certs, invoices, quotes, jobs] = await Promise.all([
+  const [certs, invoices, quotes, jobs, chaserSummary] = await Promise.all([
     certificationAlerts(now),
     overdueInvoiceAlerts(now, sector),
     staleQuoteAlerts(now, sector),
     uninvoicedJobAlerts(sector),
+    overdueChaserSummaryAlert(sector),
   ]);
 
   const primary = [...certs, ...invoices].sort((a, b) => a.urgencyDays - b.urgencyDays);
-  return [...primary, ...quotes, ...jobs];
+  return [...chaserSummary, ...primary, ...quotes, ...jobs];
 }

@@ -53,6 +53,14 @@ model Organisation {
   // domestic reverse charge guidance: https://www.gov.uk/guidance/vat-domestic-reverse-charge-for-building-and-construction-services
   reverseChargeWording String?
 
+  // Bank details and payment instructions, section 5 -- the company's own
+  // RECEIVING details, shown to customers on invoices/emails, not secrets.
+  // All nullable and not seeded.
+  bankAccountName     String?
+  bankSortCode        String? // 6 digits
+  bankAccountNumber   String? // 8 digits
+  paymentInstructions String?
+
   // Numbering. Format = literal prefix + run of 0s giving pad width.
   // e.g. "#Q-0000" -> #Q-0001, #Q-0002 ...
   quoteNumberFormat   String @default("#Q-0000")
@@ -174,6 +182,17 @@ model SectorDefaults {
   reminderMonths             Int?
   marketingRemindersEnabled  Boolean  @default(true)
 
+  // Phase 2A, section 5 -- overdue invoice chasers. Off by default (the
+  // owner switches it on); chaserSteps is a JSON array of
+  // { offsetDays, subject, body } -- a day offset from the invoice's due
+  // date (negative = before it, a friendly heads-up) plus that step's own
+  // email wording. Nullable with no DB default on purpose: the migration's
+  // own hand-written seed sets the real starting array (same convention
+  // as every other SectorDefaults field), since Prisma's JSON column
+  // defaults are awkward to express correctly by hand.
+  chasersEnabled Boolean @default(false)
+  chaserSteps    Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -211,6 +230,16 @@ model Customer {
   // us." Shown and editable for commercial customers only (CIS doesn't
   // apply to domestic work). Drives Invoice.cisApplies at creation.
   cisContractor  Boolean @default(false)
+  // Phase 2A, section 5 -- payment terms. paymentTermsDays null means
+  // "use the sector default" (SectorDefaults.invoiceDueDays); set,
+  // overrides it. paymentTermsEndOfMonth changes what the days count
+  // FROM -- the end of the invoice's month, not the invoice date itself
+  // (e.g. "30 days end of month": completed 15 March -> due 30 April).
+  // doNotChase excludes this customer from every chaser step, regardless
+  // of the sector's own chasersEnabled setting.
+  paymentTermsDays        Int?
+  paymentTermsEndOfMonth  Boolean @default(false)
+  doNotChase              Boolean @default(false)
 
   properties     Property[]
   enquiries      Enquiry[]
@@ -846,6 +875,13 @@ model Invoice {
   payments       InvoicePayment[]
   timeline       TimelineEvent[]
   lineItems      InvoiceLineItem[]
+  reminders      InvoiceReminder[]
+  // Phase 2A, section 5 -- "Pause chasing" on the detail page. Set, no
+  // further chaser step ever fires for this invoice until cleared,
+  // regardless of the sector's chasersEnabled or the customer's
+  // doNotChase (which already covers the permanent case this is the
+  // temporary/per-invoice version of).
+  chasersPausedAt DateTime?
   // Phase 2A, section 2 -- lines are editable until the invoice is sent
   // or has a (non-deleted) payment; isInvoiceLocked in
   // src/lib/invoice-payment-math.ts is the one function that decides
@@ -884,6 +920,26 @@ model InvoiceLineItem {
   cisCategory CisCategory  @default(LABOUR)
 
   @@index([invoiceId])
+}
+
+// Phase 2A, section 5 -- one row per chaser step ever attempted for an
+// invoice, keyed by that step's offsetDays value (stable even if the
+// sector's chaserSteps list is reordered later; if the owner edits an
+// existing step's own offset, that counts as a new step for history
+// purposes, which is the right call -- the wording/timing actually
+// changed). sentAt null + error set means the attempt failed (logged,
+// not retried same-day); the cron's "that step hasn't been sent before"
+// check is a lookup on (invoiceId, step) with sentAt not null.
+model InvoiceReminder {
+  id        String    @id @default(cuid())
+  invoiceId String
+  invoice   Invoice   @relation(fields: [invoiceId], references: [id])
+  step      Int
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime  @default(now())
+
+  @@unique([invoiceId, step])
 }
 
 // Phase 2A, section 1. Part payments are allowed (several rows per

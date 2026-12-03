@@ -21,6 +21,9 @@ export type CustomerWithDetail = {
   sector: Sector;
   poRequired: boolean;
   cisContractor: boolean;
+  paymentTermsDays: number | null;
+  paymentTermsEndOfMonth: boolean;
+  doNotChase: boolean;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -117,6 +120,9 @@ export async function createCustomer(data: CustomerCreateInput) {
       sector: data.sector,
       poRequired: data.poRequired,
       cisContractor: data.cisContractor,
+      paymentTermsDays: data.paymentTermsDays,
+      paymentTermsEndOfMonth: data.paymentTermsEndOfMonth,
+      doNotChase: data.doNotChase,
     },
   });
   await db.timelineEvent.create({
@@ -138,6 +144,9 @@ export async function updateCustomer(id: string, data: CustomerInput) {
       marketingSms: data.marketingSms,
       poRequired: data.poRequired,
       cisContractor: data.cisContractor,
+      paymentTermsDays: data.paymentTermsDays,
+      paymentTermsEndOfMonth: data.paymentTermsEndOfMonth,
+      doNotChase: data.doNotChase,
     },
   });
 }

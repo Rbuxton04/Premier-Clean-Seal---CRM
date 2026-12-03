@@ -33,6 +33,10 @@ export type InvoicePdfData = {
   };
   /** Phase 2A, section 4.8 -- VAT domestic reverse charge wording, shown instead of a VAT line when set. */
   reverseChargeWording?: string | null;
+  /** Phase 2A, section 5 -- "Payment due within N days[ of the end of the month]". */
+  paymentTermsWords: string;
+  /** Rendered bank details text (account name/sort code/number/instructions), already split into lines -- empty array when none are set. */
+  bankDetailsLines: string[];
 };
 
 const PLUM = "#3C2263";
@@ -175,10 +179,15 @@ function InvoiceDocument({ data, logoSrc }: { data: InvoicePdfData; logoSrc: str
 
         <View style={styles.payBox}>
           <Text style={styles.payTitle}>Payment</Text>
-          <Text style={styles.small}>
-            Online card payment isn&apos;t available yet — please contact us to arrange payment of this invoice
-            quoting {data.invoiceNumber}.
-          </Text>
+          <Text style={styles.small}>{data.paymentTermsWords}.</Text>
+          {data.bankDetailsLines.length > 0 ? (
+            data.bankDetailsLines.map((line, i) => <Text key={i} style={styles.small}>{line}</Text>)
+          ) : (
+            <Text style={styles.small}>
+              Online card payment isn&apos;t available yet — please contact us to arrange payment of this invoice
+              quoting {data.invoiceNumber}.
+            </Text>
+          )}
         </View>
 
         <View style={styles.footerSection}>

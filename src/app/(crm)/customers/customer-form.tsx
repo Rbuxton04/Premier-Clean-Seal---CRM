@@ -11,6 +11,7 @@ type Defaults = {
   name?: string; company?: string; phone?: string; email?: string;
   notes?: string; marketingEmail?: boolean; marketingSms?: boolean; sector?: "DOMESTIC" | "COMMERCIAL";
   poRequired?: boolean; cisContractor?: boolean;
+  paymentTermsDays?: number | null; paymentTermsEndOfMonth?: boolean; doNotChase?: boolean;
 };
 
 function Submit({ label }: { label: string }) {
@@ -88,6 +89,22 @@ export function CustomerForm({ mode, id, defaults = {} }: { mode: "create" | "ed
         </label>
         <p className="text-xs text-muted-foreground">Commercial customers only -- shows the CIS breakdown on their invoices and emails.</p>
       </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="paymentTermsDays">Payment terms (days)</Label>
+          <Input id="paymentTermsDays" name="paymentTermsDays" type="number" min="0" max="365" defaultValue={defaults.paymentTermsDays ?? ""} placeholder="Sector default" />
+        </div>
+        <label className="flex items-center gap-2 self-end text-sm">
+          <input type="checkbox" name="paymentTermsEndOfMonth" defaultChecked={defaults.paymentTermsEndOfMonth} className="h-4 w-4 rounded border-input accent-[#3C2263]" />
+          Count from the end of the month (e.g. "30 days end of month")
+        </label>
+      </div>
+
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="doNotChase" defaultChecked={defaults.doNotChase} className="h-4 w-4 rounded border-input accent-[#3C2263]" />
+        Never send this customer automatic overdue reminders
+      </label>
       <div className="flex items-center gap-3">
         <Submit label={mode === "create" ? "Create customer" : "Save changes"} />
         {state && <p className={state.ok ? "text-sm text-emerald-600" : "text-sm text-destructive"}>{state.message}</p>}

@@ -114,9 +114,10 @@ The live setup is two Render services; `render.yaml` declares no database:
   install deps, run the one-off migration baseline (see
   `docs/DATABASE_CHANGES.md`), apply pending migrations, seed, build.
 - **`premier-crm-daily-cron`** (cron job, Starter plan — Render has no free
-  cron plan) — fires once a day at 08:00 UTC and calls the backup and
-  marketing-reminder endpoints every day, plus the weekly insights endpoint
-  on Mondays (`scripts/run-crons.mjs`).
+  cron plan) — fires once a day at 08:00 UTC and calls the backup,
+  marketing-reminder and invoice-chasers endpoints every day (the last of
+  these is a no-op until a sector's chasers are switched on in Settings),
+  plus the weekly insights endpoint on Mondays (`scripts/run-crons.mjs`).
 
 **The database is Supabase Postgres, not a Render database.** `render.yaml`
 deliberately declares no `databases:` block and no `fromDatabase`

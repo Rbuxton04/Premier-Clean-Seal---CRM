@@ -23,6 +23,7 @@ import { MarkPaidForm } from "./mark-paid-form";
 import { LineItemsEditor } from "./line-items-editor";
 import { PoNumberField } from "./po-number-field";
 import { ReverseChargeToggle } from "./reverse-charge-toggle";
+import { ChaseControls } from "./chase-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -164,6 +165,15 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           </CardContent>
         </Card>
       </div>
+
+      {Boolean(invoice.sentAt) && (derived.status === "UNPAID" || derived.status === "PARTIALLY_PAID") && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Overdue reminders</CardTitle></CardHeader>
+          <CardContent>
+            <ChaseControls invoiceId={invoice.id} paused={Boolean(invoice.chasersPausedAt)} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader><CardTitle className="text-sm">Payments</CardTitle></CardHeader>

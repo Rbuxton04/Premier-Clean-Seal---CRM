@@ -24,6 +24,10 @@ export const customerSchema = z.object({
   poRequired: z.boolean().default(false),
   // Phase 2A, section 4.
   cisContractor: z.boolean().default(false),
+  // Phase 2A, section 5. paymentTermsDays null means "use the sector default".
+  paymentTermsDays: z.coerce.number().int().min(0).max(365).nullable().default(null),
+  paymentTermsEndOfMonth: z.boolean().default(false),
+  doNotChase: z.boolean().default(false),
 });
 
 // Sector is only on the CREATE path here -- editing it afterwards goes

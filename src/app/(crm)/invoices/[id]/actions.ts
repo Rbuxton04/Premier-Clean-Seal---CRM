@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import * as InvoiceService from "@/services/invoice.service";
+import * as ChaserService from "@/services/chaser.service";
 import { recordPaymentSchema, markPaidSchema, lineItemSchema, unlockInvoiceSchema } from "@/validators/invoice-payment";
 import { requirePermission, requireAdmin, ForbiddenError } from "@/lib/permissions";
 import { writeAudit, actorContext } from "@/lib/audit";
@@ -244,6 +245,47 @@ export async function suggestMaterialsLineAction(invoiceId: string): Promise<Rec
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2A, section 5 -- Chase now (preview first) and Pause chasing.
+// ---------------------------------------------------------------------------
+
+export type ChaserPreview = { step: { offsetDays: number; subject: string; body: string }; rendered: { subject: string; body: string } } | null;
+
+export async function previewChaseAction(invoiceId: string): Promise<ChaserPreview> {
+  await requirePermission("invoices", "update");
+  return ChaserService.previewNextChaserStep(invoiceId);
+}
+
+export async function chaseNowAction(invoiceId: string): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    const result = await ChaserService.chaseNow(invoiceId);
+    if (result.ok) {
+      const { userId, ip } = await actorContext();
+      await writeAudit({ userId, action: "SEND", resource: "invoice.chaser", resourceId: invoiceId, after: { manual: true }, ip });
+      revalidatePath(`/invoices/${invoiceId}`);
+    }
+    return result;
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+export async function togglePauseChasingAction(invoiceId: string, paused: boolean): Promise<RecordActionResult> {
+  try {
+    await requirePermission("invoices", "update");
+    await ChaserService.pauseChasing(invoiceId, paused);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "invoice.chasersPaused", resourceId: invoiceId, after: { paused }, ip });
+    revalidatePath(`/invoices/${invoiceId}`);
+    return { ok: true, message: paused ? "Chasing paused" : "Chasing resumed" };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
   }
 }

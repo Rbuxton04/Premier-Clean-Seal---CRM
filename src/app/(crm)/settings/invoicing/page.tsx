@@ -4,9 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { hasAnyRole } from "@/lib/permissions";
 import { getOrgSettings } from "@/lib/settings";
+import { getAllSectorDefaults } from "@/services/sector-defaults.service";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Badge } from "@/components/ui/badge";
 import { InvoicingSettingsForm } from "./invoicing-settings-form";
+import { ChaserSettingsForm } from "./chaser-settings-form";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +25,7 @@ export default async function InvoicingSettingsPage() {
   }
 
   try {
-    const org = await getOrgSettings();
+    const [org, sectorDefaults] = await Promise.all([getOrgSettings(), getAllSectorDefaults()]);
     return (
       <div className="space-y-6">
         <div>
@@ -44,8 +46,16 @@ export default async function InvoicingSettingsPage() {
             cisStatus: org.cisStatus,
             vatRegistered: org.vatRegistered,
             reverseChargeWording: org.reverseChargeWording,
+            bankAccountName: org.bankAccountName,
+            bankSortCode: org.bankSortCode,
+            bankAccountNumber: org.bankAccountNumber,
+            paymentInstructions: org.paymentInstructions,
           }}
         />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ChaserSettingsForm sector="DOMESTIC" enabled={sectorDefaults.DOMESTIC.chasersEnabled} steps={sectorDefaults.DOMESTIC.chaserSteps ?? []} />
+          <ChaserSettingsForm sector="COMMERCIAL" enabled={sectorDefaults.COMMERCIAL.chasersEnabled} steps={sectorDefaults.COMMERCIAL.chaserSteps ?? []} />
+        </div>
       </div>
     );
   } catch {
