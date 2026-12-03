@@ -145,6 +145,12 @@ buttons or chips on invoices, manual payment recording works, and the
   Nothing is sent to Xero until the mapping has been saved once. Turning
   VAT registration on or off afterwards shows a "review the tax mapping"
   warning.
+- **Contacts:** the first time a customer's invoice goes to Xero, the
+  CRM searches Xero by email, then by name/company. A single exact match
+  is linked automatically (noted in the audit log); several, or only
+  similar ones, stop and ask (pick one or "Create new in Xero"); a new
+  contact is only created when Xero has nothing similar. The customer page
+  shows the linked contact with Change / Unlink.
 - **Plan:** Xero's free developer Starter plan (up to 5 connections) is
   enough for one business connecting its own organisation.
 

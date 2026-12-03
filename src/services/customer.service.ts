@@ -24,6 +24,9 @@ export type CustomerWithDetail = {
   paymentTermsDays: number | null;
   paymentTermsEndOfMonth: boolean;
   doNotChase: boolean;
+  /** Phase 2B, section 3. */
+  xeroContactId: string | null;
+  xeroContactName: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;

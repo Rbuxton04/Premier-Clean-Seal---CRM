@@ -242,6 +242,13 @@ model Customer {
   paymentTermsDays        Int?
   paymentTermsEndOfMonth  Boolean @default(false)
   doNotChase              Boolean @default(false)
+  // Phase 2B, section 3 -- the Xero contact this customer's invoices go
+  // to. Set by an exact match (single email/name hit), the user picking
+  // one, or "Create new in Xero" -- never by silently creating a
+  // duplicate. xeroContactName is Xero's own name for it, cached for
+  // display so the customer page needn't call Xero to show it.
+  xeroContactId           String?
+  xeroContactName         String?
 
   properties     Property[]
   enquiries      Enquiry[]
