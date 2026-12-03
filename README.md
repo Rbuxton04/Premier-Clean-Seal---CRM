@@ -108,6 +108,37 @@ a formal qualified e-signature service.
 - **Deposit payment is a stub.** The approval page shows the deposit amount with a disabled
   "Pay deposit" button — real card payment needs Stripe (or another PSP), a later milestone.
 
+## Xero sync (Phase 2B, optional)
+
+Invoices are created once, here, and appear in Xero without retyping;
+payments reconciled in Xero flow back so status, chasers and revenue stay
+right. Entirely optional: with no `XERO_*` variables set (or set but not
+connected), the app behaves exactly as it did after Phase 2A -- no Xero
+buttons or chips on invoices, manual payment recording works, and the
+`xero-sync` cron answers `skipped: not connected`.
+
+- **Env vars (web service only, never committed):** `XERO_CLIENT_ID`,
+  `XERO_CLIENT_SECRET` (from the Xero app at developer.xero.com -> My Apps ->
+  New app -> **Web app**), and `XERO_TOKEN_KEY` -- a random 32-byte key that
+  encrypts the Xero tokens at rest (AES-256-GCM). Generate one with:
+
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ```
+
+  Changing `XERO_TOKEN_KEY` later makes the saved tokens unreadable -- the
+  settings card then asks for **Reconnect Xero**; nothing else is lost.
+- **Redirect URI** on the Xero app must be exactly `${APP_URL}/api/xero/callback`
+  (e.g. `https://app.premiercleanandseal.co.uk/api/xero/callback`).
+- **Scopes requested** (Xero's granular scopes, required for apps created
+  on or after 2 March 2026): `offline_access accounting.invoices
+  accounting.payments.read accounting.contacts accounting.settings.read`.
+- **Connect** in Settings -> Integrations (Admin only). Tokens are stored
+  encrypted, never logged, never sent to the browser, and never written to
+  a backup (see `docs/BACKUPS.md`).
+- **Plan:** Xero's free developer Starter plan (up to 5 connections) is
+  enough for one business connecting its own organisation.
+
 ## Deploying to Render
 
 The live setup is two Render services; `render.yaml` declares no database:

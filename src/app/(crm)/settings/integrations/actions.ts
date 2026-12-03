@@ -1,0 +1,50 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireAdmin, ForbiddenError } from "@/lib/permissions";
+import { writeAudit, actorContext } from "@/lib/audit";
+import * as XeroConnection from "@/services/xero-connection.service";
+import type { RecordActionResult } from "@/components/record-action-button";
+
+// Phase 2B, section 1 -- Settings -> Integrations -> Xero. Admin only,
+// checked here server-side on every action (the page hiding the buttons is
+// only a UX nicety).
+
+export async function disconnectXeroAction(): Promise<RecordActionResult> {
+  try {
+    const actor = await requireAdmin();
+    const result = await XeroConnection.disconnectXero(actor.id);
+    const { ip } = await actorContext();
+    await writeAudit({ userId: actor.id, action: "DISCONNECT", resource: "xero.connection", after: { revokedAtXero: result.revokedAtXero }, ip });
+    revalidatePath("/settings/integrations");
+    return {
+      ok: true,
+      message: result.revokedAtXero ? "Disconnected from Xero" : "Disconnected here -- Xero didn't confirm, so also remove the app in Xero's own settings (Connected apps)",
+    };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+const chooseTenantSchema = z.object({ tenantId: z.string().min(1, "Pick an organisation.") });
+
+export type ChooseTenantState = { ok: boolean; message: string } | null;
+
+export async function chooseXeroTenantAction(_prev: ChooseTenantState, formData: FormData): Promise<ChooseTenantState> {
+  try {
+    const actor = await requireAdmin();
+    const parsed = chooseTenantSchema.safeParse({ tenantId: formData.get("tenantId") });
+    if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Pick an organisation." };
+    const result = await XeroConnection.chooseXeroTenant(parsed.data.tenantId);
+    const { ip } = await actorContext();
+    await writeAudit({ userId: actor.id, action: "UPDATE", resource: "xero.connection", after: { chosenOrganisation: result.tenantName }, ip });
+    revalidatePath("/settings/integrations");
+    return { ok: true, message: `Connected to ${result.tenantName ?? "Xero"}` };
+  } catch (err) {
+    if (err instanceof ForbiddenError) return { ok: false, message: err.message };
+    if (err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+}

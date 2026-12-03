@@ -93,6 +93,7 @@ model Organisation {
   takeoffNotes       TakeoffNote[]
   takeoffMaterialDefaults TakeoffMaterialDefaults?
   sectorDefaults          SectorDefaults[]
+  xeroConnections         XeroConnection[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
@@ -1669,4 +1670,54 @@ model TakeoffItemPreset {
   deletedById String?
 
   @@index([organisationId, deletedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2B -- Xero sync
+// ---------------------------------------------------------------------------
+
+// Section 1. One row per connect attempt; "the" connection is the newest
+// row with disconnectedAt null (src/services/xero-connection.service.ts is
+// the only writer, and it disconnects any other active row inside the
+// same transaction before activating a new one -- a partial unique index
+// would say this in SQL, but Prisma can't express one, so it's enforced
+// there instead). Disconnecting wipes both token columns and keeps the row
+// as history.
+//
+// accessTokenEnc/refreshTokenEnc are AES-256-GCM ciphertext (see
+// src/lib/xero/token-crypto.ts) -- never logged, never sent to the
+// browser, and deliberately left OUT of the daily backup (see
+// snapshotAllTables in backup.service.ts and docs/BACKUPS.md): a restore
+// simply needs "Reconnect Xero" afterwards.
+//
+// tenantId null means "tokens received, organisation not picked yet" --
+// pendingTenants then holds the choices the connections endpoint returned
+// (tenant/connection ids and names only, no secrets).
+model XeroConnection {
+  id               String       @id @default(cuid())
+  organisationId   String
+  organisation     Organisation @relation(fields: [organisationId], references: [id])
+  // The id of this connection on Xero's side (GET /connections), used to
+  // remove just this connection on Disconnect.
+  xeroConnectionId String?
+  tenantId         String?
+  tenantName       String?
+  pendingTenants   Json?
+  accessTokenEnc   String?
+  refreshTokenEnc  String?
+  expiresAt        DateTime?
+  scopes           String?
+  connectedById    String? // plain scalar (no relation) -- same convention as Job.deletedById
+  connectedAt      DateTime     @default(now())
+  lastSyncAt       DateTime?
+  lastError        String?
+  // Set when a token refresh is refused (refresh token expired/revoked) --
+  // the settings card then shows Reconnect instead of Sync now.
+  needsReconnect   Boolean      @default(false)
+  disconnectedAt   DateTime?
+  disconnectedById String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([organisationId, disconnectedAt])
 }

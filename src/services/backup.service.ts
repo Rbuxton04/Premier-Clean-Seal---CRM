@@ -22,6 +22,7 @@ async function snapshotAllTables() {
     hotelGroups, hotelProperties, rooms, roomVisits, roomVisitPhotos, certifications,
     scalePresets, takeoffs, takeoffItems, takeoffMeasurements, takeoffItemPresets, takeoffFiles,
     takeoffNotes, takeoffMaterialDefaults, sectorDefaults, invoicePayments, invoiceLineItems, invoiceReminders,
+    xeroConnections,
     customerTagRows,
     // WeatherCache is deliberately left out -- it's only a geocoded-forecast
     // cache (keyed by lat/lng/date, not org-scoped), not business data, and
@@ -71,6 +72,19 @@ async function snapshotAllTables() {
     db.invoicePayment.findMany(),
     db.invoiceLineItem.findMany(),
     db.invoiceReminder.findMany(),
+    // Phase 2B -- the connection's history (which organisation, who
+    // connected it, when, last sync), but NEVER its accessTokenEnc /
+    // refreshTokenEnc: tokens must not be written to a backup file, even
+    // encrypted. An explicit select (not omit) so a future token-like
+    // column is excluded by default rather than leaked by default. After a
+    // restore, the owner just presses Reconnect Xero.
+    db.xeroConnection.findMany({
+      select: {
+        id: true, organisationId: true, xeroConnectionId: true, tenantId: true, tenantName: true, pendingTenants: true,
+        expiresAt: true, scopes: true, connectedById: true, connectedAt: true, lastSyncAt: true, lastError: true,
+        needsReconnect: true, disconnectedAt: true, disconnectedById: true, createdAt: true, updatedAt: true,
+      },
+    }),
     // The Customer<->Tag link is an implicit many-to-many join table (see
     // the @relation("CustomerTags") on Customer.tags / Tag.customers in
     // schema.prisma) -- Prisma has no findMany() for it directly, so it's
@@ -89,6 +103,7 @@ async function snapshotAllTables() {
     hotelGroups, hotelProperties, rooms, roomVisits, roomVisitPhotos, certifications,
     scalePresets, takeoffs, takeoffItems, takeoffMeasurements, takeoffItemPresets, takeoffFiles,
     takeoffNotes, takeoffMaterialDefaults, sectorDefaults, invoicePayments, invoiceLineItems, invoiceReminders,
+    xeroConnections,
     customerTags,
   };
 }

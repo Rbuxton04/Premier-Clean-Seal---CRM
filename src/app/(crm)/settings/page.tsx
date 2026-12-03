@@ -42,6 +42,10 @@ export default async function SettingsPage() {
               <p className="font-medium">Staff &amp; roles →</p>
               <p className="text-sm text-muted-foreground">Manage who has access and what they can do.</p>
             </a>
+            <a href="/settings/integrations" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
+              <p className="font-medium">Integrations →</p>
+              <p className="text-sm text-muted-foreground">Connect Xero: send invoices to Xero and bring payments back.</p>
+            </a>
             <a href="/settings/audit" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
               <p className="font-medium">Audit log →</p>
               <p className="text-sm text-muted-foreground">Reverse-chronological record of who did what.</p>
