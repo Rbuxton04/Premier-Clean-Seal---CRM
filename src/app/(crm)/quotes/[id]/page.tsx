@@ -19,7 +19,8 @@ import { DeleteQuoteButton } from "../delete-quote-button";
 import { getCurrentUser } from "@/lib/auth";
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 import { SourceBadge } from "@/components/source-badge";
-import { hasRole } from "@/lib/permissions";
+import { hasRole, can } from "@/lib/permissions";
+import { QuoteFollowUpCard } from "./quote-follow-up-card";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +75,17 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
           />
         </CardContent>
       </Card>
+
+      {quote.status !== "DRAFT" && (
+        <QuoteFollowUpCard
+          quoteId={quote.id}
+          status={quote.status}
+          lostReason={quote.lostReason}
+          lostNote={quote.lostNote}
+          canEdit={Boolean(user && (await can(user.roles, "quotes", "update")))}
+          isAdmin={hasRole(user, "ADMIN")}
+        />
+      )}
 
       <RecordFollowUps refs={{ quoteId: quote.id }} defaultTitle={`Call ${quote.customer.name} about quote ${quote.quoteNumber}`} />
 

@@ -203,8 +203,11 @@ The live setup is two Render services; `render.yaml` declares no database:
 - **`premier-crm-daily-cron`** (cron job, Starter plan — Render has no free
   cron plan) — fires once a day at 08:00 UTC and calls the backup,
   marketing-reminder, Xero payment sync (skipped until Xero is connected)
-  and invoice-chasers endpoints every day (the last of these is a no-op
-  until a sector's chasers are switched on in Settings),
+  invoice-chasers and quote-follow-ups endpoints every day (invoice
+  chasers are a no-op until a sector's chasers are switched on in Settings;
+  quote follow-ups add internal call reminders for unanswered quotes and
+  only email customers once those steps are switched on in Settings ->
+  Quote follow-ups),
   plus the weekly insights endpoint on Mondays (`scripts/run-crons.mjs`).
 
 **The database is Supabase Postgres, not a Render database.** `render.yaml`

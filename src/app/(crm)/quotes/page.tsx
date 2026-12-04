@@ -14,23 +14,31 @@ import { hasRole } from "@/lib/permissions";
 import type { Sector } from "@prisma/client";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
+import { dateToUkWallTime } from "@/lib/crew-booking";
+import { daysBetweenYmd } from "@/lib/quote-follow-up-math";
 
 export const dynamic = "force-dynamic";
 
-async function loadQuotes(status?: string, sector?: Sector): Promise<{ quotes: QuoteListItem[]; dbOnline: boolean }> {
+async function loadQuotes(status?: string, sector?: Sector, sort?: "sent-asc" | "sent-desc"): Promise<{ quotes: QuoteListItem[]; dbOnline: boolean }> {
   try {
-    return { quotes: await listQuotes(status, sector), dbOnline: true };
+    return { quotes: await listQuotes(status, sector, sort), dbOnline: true };
   } catch {
     return { quotes: [], dbOnline: false };
   }
 }
 
-export default async function QuotesPage({ searchParams }: { searchParams: { status?: string } }) {
+export default async function QuotesPage({ searchParams }: { searchParams: { status?: string; sort?: string } }) {
   const status = searchParams.status;
+  // Phase 4A, section 4 -- "Awaiting reply": sent/viewed and not expired, sorted by how long ago it was sent.
+  const awaiting = status === "AWAITING";
+  const sort = searchParams.sort === "sent-desc" ? "sent-desc" : searchParams.sort === "sent-asc" ? "sent-asc" : undefined;
   const user = await getCurrentUser();
   const isAdmin = hasRole(user, "ADMIN");
   const sectorFilter = await getSectorFilter();
-  const { quotes, dbOnline } = await loadQuotes(status, sectorFilter ?? undefined);
+  const { quotes, dbOnline } = await loadQuotes(status, sectorFilter ?? undefined, sort);
+  const today = dateToUkWallTime(new Date()).date;
+  const daysSince = (d: Date | null) => (d ? daysBetweenYmd(dateToUkWallTime(d).date, today) : null);
+  const sentSortHref = `/quotes?${new URLSearchParams({ ...(status ? { status } : {}), sort: sort === "sent-asc" || (awaiting && !sort) ? "sent-desc" : "sent-asc" })}`;
 
   return (
     <div className="space-y-4">
@@ -57,6 +65,12 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
             <Link href="/quotes" className={`rounded-full px-3 py-1 text-xs font-medium ${!status ? "bg-brand-plum text-white" : "border text-muted-foreground hover:bg-accent"}`}>
               All
             </Link>
+            <Link
+              href="/quotes?status=AWAITING"
+              className={`rounded-full px-3 py-1 text-xs font-medium ${awaiting ? "bg-brand-plum text-white" : "border text-muted-foreground hover:bg-accent"}`}
+            >
+              Awaiting reply
+            </Link>
             {quoteStatuses.map((s) => (
               <Link
                 key={s}
@@ -69,7 +83,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
           </div>
 
           {quotes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No quotes yet.</p>
+            <p className="text-sm text-muted-foreground">{awaiting ? "No quotes waiting on a reply." : "No quotes yet."}</p>
           ) : (
             <Table>
               <TableHeader>
@@ -79,6 +93,11 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead>Created</TableHead>
+                  <TableHead aria-sort={sort === "sent-asc" || (awaiting && !sort) ? "ascending" : sort === "sent-desc" ? "descending" : "none"}>
+                    <Link href={sentSortHref} className="hover:underline" title="Sort by days since sent">
+                      Sent{sort === "sent-asc" || (awaiting && !sort) ? " ↓" : sort === "sent-desc" ? " ↑" : ""}
+                    </Link>
+                  </TableHead>
                   <TableHead>Valid until</TableHead>
                   {isAdmin && <TableHead />}
                 </TableRow>
@@ -99,6 +118,11 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
                       <TableCell>
                         {q.customer.name}
                         {q.customer.company && <span className="text-muted-foreground"> ({q.customer.company})</span>}
+                        {q.sentAt && (
+                          <span className="block text-xs text-muted-foreground md:hidden">
+                            Sent {daysSince(q.sentAt) === 0 ? "today" : `${daysSince(q.sentAt)}d ago`} · {q.viewedAt ? `viewed ${daysSince(q.viewedAt) === 0 ? "today" : `${daysSince(q.viewedAt)}d ago`}` : "not opened"}
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant={quoteStatusBadgeVariant[ds as keyof typeof quoteStatusBadgeVariant] ?? "outline"}>
@@ -107,6 +131,16 @@ export default async function QuotesPage({ searchParams }: { searchParams: { sta
                       </TableCell>
                       <TableCell className="text-right">{formatGBP(Number(q.total))}</TableCell>
                       <TableCell>{new Date(q.createdAt).toLocaleDateString("en-GB")}</TableCell>
+                      <TableCell>
+                        {q.sentAt ? (
+                          <>
+                            {daysSince(q.sentAt) === 0 ? "Today" : `${daysSince(q.sentAt)}d ago`}
+                            <span className="block text-xs text-muted-foreground">{q.viewedAt ? `Viewed ${daysSince(q.viewedAt) === 0 ? "today" : `${daysSince(q.viewedAt)}d ago`}` : "Not opened"}</span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
                       <TableCell>{q.expiresAt ? new Date(q.expiresAt).toLocaleDateString("en-GB") : "—"}</TableCell>
                       {isAdmin && (
                         <TableCell>

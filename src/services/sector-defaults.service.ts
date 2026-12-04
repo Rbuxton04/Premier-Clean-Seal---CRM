@@ -2,6 +2,7 @@ import type { Sector, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import type { ChaserStep } from "@/lib/chaser-math";
+import { normaliseQuoteFollowUpSteps, type QuoteFollowUpStep } from "@/lib/quote-follow-up-math";
 
 // Sector Phase 1, section 5 -- per-sector overrides of what used to be flat
 // org-wide numbers (or, for invoice due days, a number hardcoded directly
@@ -22,6 +23,8 @@ export type SectorDefaultsRecord = {
   chasersEnabled: boolean;
   /** Null means "nothing configured yet" -- the chaser cron treats that the same as chasersEnabled: false. */
   chaserSteps: ChaserStep[] | null;
+  /** Phase 4A, section 4 -- always three steps (defaults fill anything missing). */
+  quoteFollowUpSteps: QuoteFollowUpStep[];
 };
 
 function toRecord(row: {
@@ -34,6 +37,7 @@ function toRecord(row: {
   marketingRemindersEnabled: boolean;
   chasersEnabled: boolean;
   chaserSteps: Prisma.JsonValue;
+  quoteFollowUpSteps: Prisma.JsonValue;
 }): SectorDefaultsRecord {
   return {
     sector: row.sector,
@@ -45,6 +49,7 @@ function toRecord(row: {
     marketingRemindersEnabled: row.marketingRemindersEnabled,
     chasersEnabled: row.chasersEnabled,
     chaserSteps: Array.isArray(row.chaserSteps) ? (row.chaserSteps as unknown as ChaserStep[]) : null,
+    quoteFollowUpSteps: normaliseQuoteFollowUpSteps(row.quoteFollowUpSteps),
   };
 }
 
@@ -53,6 +58,7 @@ function fallbackRecord(sector: Sector): SectorDefaultsRecord {
   return {
     sector, quoteTerms: null, depositPercent: null, invoiceDueDays: 14, warrantyMonths: null, reminderMonths: null,
     marketingRemindersEnabled: true, chasersEnabled: false, chaserSteps: null,
+    quoteFollowUpSteps: normaliseQuoteFollowUpSteps(null),
   };
 }
 
@@ -97,5 +103,15 @@ export async function updateChaserSettings(sector: Sector, chasersEnabled: boole
     where: { organisationId_sector: { organisationId: ORG_ID, sector } },
     update: { chasersEnabled, chaserSteps: chaserSteps as unknown as Prisma.InputJsonValue },
     create: { organisationId: ORG_ID, sector, invoiceDueDays: 14, chasersEnabled, chaserSteps: chaserSteps as unknown as Prisma.InputJsonValue },
+  });
+}
+
+/** Phase 4A, section 4 -- Settings -> Quote follow-ups; its own update path like updateChaserSettings. */
+export async function updateQuoteFollowUpSteps(sector: Sector, steps: QuoteFollowUpStep[]): Promise<void> {
+  const json = normaliseQuoteFollowUpSteps(steps) as unknown as Prisma.InputJsonValue;
+  await db.sectorDefaults.upsert({
+    where: { organisationId_sector: { organisationId: ORG_ID, sector } },
+    update: { quoteFollowUpSteps: json },
+    create: { organisationId: ORG_ID, sector, invoiceDueDays: 14, quoteFollowUpSteps: json },
   });
 }

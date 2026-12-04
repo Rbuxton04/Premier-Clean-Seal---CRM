@@ -7,7 +7,10 @@
 // Order: backup, then marketing, then the Xero payment sync (Phase 2B,
 // section 5 -- "skipped: not connected" until Xero is connected), then
 // invoice chasers (Phase 2A, section 5 -- a no-op for every org until a
-// sector's chasersEnabled is switched on in Settings), every day. The Xero
+// sector's chasersEnabled is switched on in Settings), then quote
+// follow-ups (Phase 4A, section 4 -- call reminders for unanswered quotes,
+// plus customer emails only once switched on in Settings; also runs the
+// gone-quiet referral partner check), every day. The Xero
 // sync deliberately runs before the chasers so payments recorded in Xero
 // yesterday stop today's chasers; if it fails, the chasers skip every
 // Xero-linked invoice rather than chase on stale data. Insights runs only
@@ -67,6 +70,7 @@ async function main() {
   results.push(await run("/api/cron/marketing"));
   results.push(await run("/api/cron/xero-sync")); // must stay before invoice-chasers
   results.push(await run("/api/cron/invoice-chasers"));
+  results.push(await run("/api/cron/quote-follow-ups"));
 
   const isMonday = new Date().getUTCDay() === 1;
   if (isMonday) {

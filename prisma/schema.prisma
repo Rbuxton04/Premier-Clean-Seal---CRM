@@ -121,7 +121,12 @@ model Organisation {
 
   // Phase 4A, section 3 -- Settings -> Lead sources: an ACTIVE partner with
   // no referral for this many days gets one "catch up" follow-up.
-  partnerQuietDays Int @default(90)
+  partnerQuietDays   Int      @default(90)
+  // Phase 4A, section 4 -- automatic quote follow-ups only apply to quotes
+  // first sent on or after this moment (the migration sets it to when it
+  // ran), so switching the feature on never floods reminders for old
+  // quotes. "Send follow-up now" works on any quote.
+  quoteFollowUpsFrom DateTime @default(now())
 }
 
 enum Role {
@@ -231,6 +236,12 @@ model SectorDefaults {
   chasersEnabled Boolean @default(false)
   chaserSteps    Json?
 
+  // Phase 4A, section 4 -- quote follow-up schedule: a JSON array of three
+  // { step, kind, enabled, offsetDays, subject, body } (offset = working
+  // days after the quote was sent). Seeded by the migration: step 1 (a
+  // call reminder for whoever sent it) on, the two customer emails off.
+  quoteFollowUpSteps Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -252,6 +263,12 @@ model Customer {
   notes                  String?
   marketingEmail         Boolean      @default(false)
   marketingSms           Boolean      @default(false)
+  // Phase 4A, section 4 -- set when the customer clicks unsubscribe (or
+  // marks an email as spam), cleared if they re-subscribe. Automatic quote
+  // follow-up emails and review requests are never sent while it is set.
+  // (marketingEmail alone can't mean this: it defaults to false for every
+  // customer who simply never opted in to marketing.)
+  unsubscribedAt         DateTime?
   consentAt              DateTime?
   totalSpend             Decimal      @default(0) @db.Decimal(12, 2)
   // The DEFAULT for new records on this customer only -- a customer can
@@ -519,6 +536,44 @@ model AIAnalysis {
 // Quotes
 // ---------------------------------------------------------------------------
 
+// Phase 4A, section 4 -- why a quote was lost. Required when staff mark a
+// quote as lost; a customer declining online is recorded as OTHER with the
+// note "Rejected online".
+enum QuoteLostReason {
+  PRICE
+  TIMING
+  WENT_ELSEWHERE
+  NO_RESPONSE
+  DID_IT_THEMSELVES
+  SCOPE_CHANGED
+  OTHER
+}
+
+enum QuoteFollowUpKind {
+  CALL
+  EMAIL
+}
+
+// Phase 4A, section 4 -- one row per follow-up step that ran for a quote
+// (a CALL step creates a FollowUp; an EMAIL step sends an email). The
+// unique (quoteId, step) is what stops a step ever running twice.
+model QuoteFollowUpLog {
+  id      String            @id @default(cuid())
+  quoteId String
+  quote   Quote             @relation(fields: [quoteId], references: [id])
+  step    Int
+  kind    QuoteFollowUpKind
+  ranAt   DateTime          @default(now())
+  // Set when the step failed (e.g. the email didn't send). A failed step
+  // keeps its row but is retried by the next run.
+  error   String?
+  // "cron" or the id of the user who pressed "Send follow-up now".
+  ranBy   String?
+
+  @@unique([quoteId, step])
+  @@index([ranAt])
+}
+
 enum QuoteStatus {
   DRAFT
   SENT
@@ -529,47 +584,59 @@ enum QuoteStatus {
 }
 
 model Quote {
-  id                String          @id @default(cuid())
-  organisationId    String
-  organisation      Organisation    @relation(fields: [organisationId], references: [id])
-  quoteNumber       String          @unique
-  customerId        String
-  customer          Customer        @relation(fields: [customerId], references: [id])
-  enquiryId         String?
-  enquiry           Enquiry?        @relation(fields: [enquiryId], references: [id])
+  id                   String             @id @default(cuid())
+  organisationId       String
+  organisation         Organisation       @relation(fields: [organisationId], references: [id])
+  quoteNumber          String             @unique
+  customerId           String
+  customer             Customer           @relation(fields: [customerId], references: [id])
+  enquiryId            String?
+  enquiry              Enquiry?           @relation(fields: [enquiryId], references: [id])
   // The enquiry's sector if there is one, else the customer's, at creation
   // -- editable afterwards. See src/lib/sector.ts.
-  sector            Sector
-  status            QuoteStatus     @default(DRAFT)
-  scopeOfWorks      String
-  subtotal          Decimal         @db.Decimal(12, 2)
-  vatApplied        Boolean         @default(false) // snapshot of org VAT status at issue
-  vatRatePercent    Decimal         @default(0) @db.Decimal(5, 2)
-  vatAmount         Decimal         @default(0) @db.Decimal(12, 2)
-  total             Decimal         @db.Decimal(12, 2)
-  depositAmount     Decimal?        @db.Decimal(12, 2)
-  terms             String?
-  warrantyMonths    Int?
+  sector               Sector
+  status               QuoteStatus        @default(DRAFT)
+  scopeOfWorks         String
+  subtotal             Decimal            @db.Decimal(12, 2)
+  vatApplied           Boolean            @default(false) // snapshot of org VAT status at issue
+  vatRatePercent       Decimal            @default(0) @db.Decimal(5, 2)
+  vatAmount            Decimal            @default(0) @db.Decimal(12, 2)
+  total                Decimal            @db.Decimal(12, 2)
+  depositAmount        Decimal?           @db.Decimal(12, 2)
+  terms                String?
+  warrantyMonths       Int?
   // Phase 2A, section 3 -- the customer's own PO/order number, captured on
   // the public approval page (required there when Customer.poRequired),
   // or set directly by staff. Flows to Job.poNumber at conversion, then
   // Invoice.poNumber at completion.
-  customerReference String?
-  pdfUrl            String?
-  approvalToken     String?         @unique
-  approvedAt        DateTime?
-  approvedName      String?
-  approvedIp        String?
-  expiresAt         DateTime?
-  lineItems         QuoteLineItem[]
-  job               Job?
-  takeoffs          Takeoff[]
-  followUps         FollowUp[]
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  customerReference    String?
+  pdfUrl               String?
+  approvalToken        String?            @unique
+  approvedAt           DateTime?
+  approvedName         String?
+  approvedIp           String?
+  expiresAt            DateTime?
+  // Phase 4A, section 4 -- quote follow-ups. sentAt/viewedAt are set the
+  // first time the quote is sent / opened (backfilled once from the first
+  // QUOTE_SENT / QUOTE_VIEWED timeline events, else left null). sentById
+  // is who pressed Send (null for older quotes). followUpSnoozedUntil is a
+  // UK calendar date: no automatic follow-up step runs before it.
+  sentAt               DateTime?
+  sentById             String?
+  viewedAt             DateTime?
+  lostReason           QuoteLostReason?
+  lostNote             String?
+  followUpSnoozedUntil DateTime?          @db.Date
+  followUpLogs         QuoteFollowUpLog[]
+  lineItems            QuoteLineItem[]
+  job                  Job?
+  takeoffs             Takeoff[]
+  followUps            FollowUp[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
   // Soft delete — mirrors Customer.deletedAt / Job.deletedAt.
-  deletedAt         DateTime?
-  deletedById       String?
+  deletedAt            DateTime?
+  deletedById          String?
 
   @@index([organisationId, sector])
 }

@@ -452,7 +452,7 @@ export async function unsubscribeEmailByToken(token: string): Promise<{ ok: bool
 
   const alreadyUnsubscribed = !customer.marketingEmail;
   if (!alreadyUnsubscribed) {
-    await db.customer.update({ where: { id: customer.id }, data: { marketingEmail: false } });
+    await db.customer.update({ where: { id: customer.id }, data: { marketingEmail: false, unsubscribedAt: new Date() } });
     await db.marketingReminder.updateMany({
       where: { customerId: customer.id, status: { in: [...ACTIVE_REMINDER_STATUSES] } },
       data: { status: "UNSUBSCRIBED" },
@@ -490,7 +490,8 @@ export async function resubscribeEmailByToken(token: string): Promise<{ ok: bool
   const customer = await resolveMarketingToken(token);
   if (!customer) return { ok: false };
 
-  await db.customer.update({ where: { id: customer.id }, data: { marketingEmail: true, consentAt: new Date() } });
+  // Phase 4A, section 4 -- re-subscribing also lifts the stop on automatic quote follow-up emails and review requests.
+  await db.customer.update({ where: { id: customer.id }, data: { marketingEmail: true, consentAt: new Date(), unsubscribedAt: null } });
   await db.communicationLog.create({
     data: { customerId: customer.id, direction: "INBOUND", channel: "EMAIL", body: "Customer re-subscribed to marketing emails via the unsubscribe page." },
   });
@@ -558,7 +559,7 @@ export async function markReminderStatusByMessageId(messageId: string, status: R
 export async function handleEmailComplaint(messageId: string): Promise<void> {
   const reminder = await db.marketingReminder.findFirst({ where: { messageId } });
   if (!reminder) return;
-  await db.customer.update({ where: { id: reminder.customerId }, data: { marketingEmail: false } });
+  await db.customer.update({ where: { id: reminder.customerId }, data: { marketingEmail: false, unsubscribedAt: new Date() } });
   await db.marketingReminder.update({ where: { id: reminder.id }, data: { status: "UNSUBSCRIBED" } });
   await db.communicationLog.create({
     data: { customerId: reminder.customerId, direction: "INBOUND", channel: "EMAIL", body: "Customer marked this email as spam — unsubscribed from marketing emails." },

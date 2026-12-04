@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quoteLostReasons } from "@/lib/quote-follow-up-math";
 import { sectors } from "@/lib/sector";
 
 export const quoteStatuses = ["DRAFT", "SENT", "VIEWED", "APPROVED", "REJECTED", "EXPIRED"] as const;
@@ -67,3 +68,34 @@ export const rejectQuoteSchema = z.object({
 });
 
 export const quoteUnits = ["metres", "hours", "each", "tubes", "day"] as const;
+
+// Phase 4A, section 4 -- staff marking a quote as lost must give a reason.
+export const markQuoteLostSchema = z.object({
+  reason: z.enum(quoteLostReasons, { errorMap: () => ({ message: "Choose why the quote was lost." }) }),
+  note: z.string().trim().max(2000).optional().nullable().transform((v) => v || null),
+});
+
+export const snoozeQuoteFollowUpsSchema = z.object({
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.").nullable(),
+});
+
+const quoteFollowUpStepSchema = z.object({
+  step: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  kind: z.enum(["CALL", "EMAIL"]),
+  enabled: z.boolean(),
+  offsetDays: z.coerce.number().int().min(1, "Offsets start at 1 working day.").max(60, "At most 60 working days."),
+  subject: z.string().max(200),
+  body: z.string().max(4000),
+});
+export const quoteFollowUpStepsSchema = z
+  .array(quoteFollowUpStepSchema)
+  .length(3)
+  .superRefine((steps, ctx) => {
+    const sorted = [...steps].sort((a, b) => a.step - b.step);
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].offsetDays <= sorted[i - 1].offsetDays) ctx.addIssue({ code: "custom", message: `Step ${sorted[i].step} must come after step ${sorted[i - 1].step}.` });
+    }
+    for (const s of sorted) {
+      if (s.kind === "EMAIL" && s.enabled && (!s.subject.trim() || !s.body.trim())) ctx.addIssue({ code: "custom", message: `Step ${s.step} needs a subject and a message before it can be switched on.` });
+    }
+  });

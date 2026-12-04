@@ -5,6 +5,7 @@ import { isSupabaseStorageConfigured } from "@/lib/storage/supabase";
 import { isResendConfigured } from "@/lib/email/resend";
 import { getLastBackupAt } from "@/services/backup.service";
 import { getXeroStatus } from "@/services/xero-connection.service";
+import { getAllSectorDefaults } from "@/services/sector-defaults.service";
 
 export type ReadinessStatus = "green" | "amber" | "red";
 export type ReadinessItem = { id: string; label: string; status: ReadinessStatus; detail: string; howToFix?: string };
@@ -133,6 +134,26 @@ export async function computeReadiness(): Promise<ReadinessItem[]> {
       ? { id: "cron-secret", label: "Cron secret", status: "green", detail: "CRON_SECRET has been changed from the default." }
       : { id: "cron-secret", label: "Cron secret", status: "red", detail: "CRON_SECRET is unset or still the placeholder value — cron endpoints aren't properly protected.", howToFix: "Set a strong random CRON_SECRET on both the web service and the premier-crm-daily-cron job -- the same value on both." }
   );
+
+  // Phase 4A, section 4 -- which automatic customer emails are switched on.
+  // Informational: everything here is off until the owner turns it on.
+  const sd = await getAllSectorDefaults();
+  const on: string[] = [];
+  for (const sector of ["DOMESTIC", "COMMERCIAL"] as const) {
+    const label = sector === "DOMESTIC" ? "domestic" : "commercial";
+    if (sd[sector].chasersEnabled) on.push(`overdue invoice reminders (${label})`);
+    const emails = sd[sector].quoteFollowUpSteps.filter((st) => st.kind === "EMAIL" && st.enabled).length;
+    if (emails) on.push(`${emails} quote follow-up email${emails === 1 ? "" : "s"} (${label})`);
+  }
+  items.push({
+    id: "auto-emails",
+    label: "Automatic customer emails",
+    status: on.length && !isResendConfigured() ? "amber" : "green",
+    detail: on.length
+      ? `Switched on: ${on.join(", ")}. Sent by the daily cron (invoice-chasers, then quote-follow-ups).`
+      : "None switched on -- no customer is emailed automatically. Unanswered quotes still get an internal call reminder (Settings -> Quote follow-ups).",
+    howToFix: on.length && !isResendConfigured() ? "Set RESEND_API_KEY (and verify the sending domain's DNS records in Resend) so these can send." : undefined,
+  });
 
   items.push({
     id: "db-tier",

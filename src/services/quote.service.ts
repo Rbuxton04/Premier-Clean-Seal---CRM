@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import type { QuoteStatus, Sector, LineItemKind, CisCategory } from "@prisma/client";
+import type { QuoteStatus, Sector, LineItemKind, CisCategory, QuoteLostReason } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings, applyVat } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
@@ -30,6 +30,9 @@ export type QuoteListItem = {
   sector: Sector;
   createdAt: Date;
   expiresAt: Date | null;
+  // Phase 4A, section 4.
+  sentAt: Date | null;
+  viewedAt: Date | null;
   customer: { id: string; name: string; company: string | null };
 };
 
@@ -69,6 +72,13 @@ export type QuoteDetail = {
   expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  // Phase 4A, section 4 -- follow-ups and lost reasons.
+  sentAt: Date | null;
+  sentById: string | null;
+  viewedAt: Date | null;
+  lostReason: QuoteLostReason | null;
+  lostNote: string | null;
+  followUpSnoozedUntil: Date | null;
   customer: { id: string; name: string; company: string | null; email: string | null; phone: string | null; poRequired: boolean; leadSource: { id: string; name: string } | null };
   enquiry: { id: string; addressText: string; postcode: string; leadSource: { id: string; name: string } | null; referralPartner: { id: string; name: string } | null; referrerName: string | null } | null;
   lineItems: QuoteLineItemDetail[];
@@ -82,15 +92,25 @@ const detailInclude = {
   job: { select: { id: true } },
 };
 
-export async function listQuotes(status?: string, sector?: Sector): Promise<QuoteListItem[]> {
+/**
+ * status "AWAITING" (Phase 4A, section 4) = sent or viewed and not past its
+ * expiry date: the quotes still waiting on the customer, oldest-sent first
+ * by default (sort "sent-desc" for newest first).
+ */
+export async function listQuotes(status?: string, sector?: Sector, sort?: "sent-asc" | "sent-desc"): Promise<QuoteListItem[]> {
+  const awaiting = status === "AWAITING";
   const rows = await db.quote.findMany({
     where: {
       organisationId: ORG_ID, deletedAt: null, customer: { deletedAt: null },
-      ...(status ? { status: status as QuoteStatus } : {}),
+      ...(awaiting
+        ? { status: { in: ["SENT", "VIEWED"] as QuoteStatus[] }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }
+        : status ? { status: status as QuoteStatus } : {}),
       ...(sector ? { sector } : {}),
     },
     include: { customer: { select: { id: true, name: true, company: true } } },
-    orderBy: { createdAt: "desc" },
+    orderBy: awaiting || sort
+      ? [{ sentAt: { sort: sort === "sent-desc" ? "desc" : "asc", nulls: "last" } }, { createdAt: "asc" }]
+      : { createdAt: "desc" },
   });
   return rows as QuoteListItem[];
 }
@@ -245,7 +265,7 @@ export async function getQuoteDocxBuffer(quote: QuoteDetail): Promise<Buffer> {
 
 export type SendQuoteResult = { approvalUrl: string; emailed: boolean };
 
-export async function sendQuote(id: string): Promise<SendQuoteResult> {
+export async function sendQuote(id: string, actorId: string | null = null): Promise<SendQuoteResult> {
   const quote = await getQuote(id);
   if (!quote) throw new Error("Quote not found");
 
@@ -254,7 +274,13 @@ export async function sendQuote(id: string): Promise<SendQuoteResult> {
 
   await db.quote.update({
     where: { id },
-    data: { status: (quote.status === "DRAFT" ? "SENT" : quote.status) as QuoteStatus, approvalToken: token, expiresAt },
+    data: {
+      status: (quote.status === "DRAFT" ? "SENT" : quote.status) as QuoteStatus,
+      approvalToken: token,
+      expiresAt,
+      // Phase 4A, section 4 -- first send only: the follow-up schedule counts from here, and the call reminder goes to whoever sent it.
+      ...(quote.sentAt ? {} : { sentAt: new Date(), sentById: actorId }),
+    },
   });
 
   const refreshed = (await getQuote(id))!;
@@ -309,7 +335,7 @@ export async function recordQuoteViewed(token: string): Promise<void> {
   });
   if (!quote || quote.status !== "SENT") return;
 
-  await db.quote.update({ where: { id: quote.id }, data: { status: "VIEWED" } });
+  await db.quote.update({ where: { id: quote.id }, data: { status: "VIEWED", viewedAt: new Date() } });
   await db.timelineEvent.create({
     data: { customerId: quote.customerId, type: "QUOTE_VIEWED", title: `Quote ${quote.quoteNumber} viewed by customer` },
   });
@@ -322,13 +348,57 @@ export async function recordQuoteViewedById(quoteId: string): Promise<void> {
   const quote = await db.quote.findUnique({ where: { id: quoteId }, select: { id: true, status: true, customerId: true, quoteNumber: true, deletedAt: true } });
   if (!quote || quote.deletedAt || quote.status !== "SENT") return;
 
-  await db.quote.update({ where: { id: quote.id }, data: { status: "VIEWED" } });
+  await db.quote.update({ where: { id: quote.id }, data: { status: "VIEWED", viewedAt: new Date() } });
   await db.timelineEvent.create({
     data: { customerId: quote.customerId, type: "QUOTE_VIEWED", title: `Quote ${quote.quoteNumber} viewed by customer via the portal` },
   });
 }
 
 export type ApprovalResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Phase 4A, section 4 -- once a quote is approved or lost, its open
+ * automatic "call about quote" reminders (source QUOTE_CHASE) are closed
+ * with an outcome saying why, so they don't linger on Follow-ups. Manual
+ * follow-ups on the quote are left alone.
+ */
+async function closeQuoteChaseFollowUps(quoteId: string, outcome: string): Promise<void> {
+  await db.followUp.updateMany({ where: { quoteId, source: "QUOTE_CHASE", completedAt: null, deletedAt: null }, data: { completedAt: new Date(), outcome } });
+}
+
+
+/** Phase 4A, section 4 -- a customer declining online is recorded as OTHER, "Rejected online" (plus what they wrote, if anything). */
+function onlineLost(reason: string | undefined): { lostReason: QuoteLostReason; lostNote: string } {
+  const r = reason?.trim();
+  return { lostReason: "OTHER", lostNote: r ? `Rejected online: ${r}`.slice(0, 2000) : "Rejected online" };
+}
+
+/**
+ * Phase 4A, section 4 -- staff mark a quote as lost. A reason is required
+ * (the action's Zod schema enforces it). Approved quotes, or ones already
+ * converted to a job, can't be marked lost.
+ */
+export async function markQuoteLost(id: string, reason: QuoteLostReason, note: string | null): Promise<ApprovalResult> {
+  const quote = await db.quote.findFirst({ where: { id, organisationId: ORG_ID, deletedAt: null }, include: { job: { select: { id: true } } } });
+  if (!quote) return { ok: false, message: "Quote not found." };
+  if (quote.status === "APPROVED" || quote.job) return { ok: false, message: "This quote was approved -- it can't be marked as lost." };
+  if (quote.status === "REJECTED") return { ok: false, message: "This quote is already marked as lost." };
+  await db.quote.update({ where: { id }, data: { status: "REJECTED", lostReason: reason, lostNote: note } });
+  await db.timelineEvent.create({
+    data: { customerId: quote.customerId, type: "QUOTE_REJECTED", title: `Quote ${quote.quoteNumber} marked as lost (${reason.toLowerCase().replace(/_/g, " ")})${note ? `: ${note}` : ""}` },
+  });
+  await closeQuoteChaseFollowUps(quote.id, "Quote lost");
+  return { ok: true };
+}
+
+/** Phase 4A, section 4 -- change the recorded reason on a quote that's already lost (e.g. one rejected online). */
+export async function updateLostReason(id: string, reason: QuoteLostReason, note: string | null): Promise<ApprovalResult> {
+  const quote = await db.quote.findFirst({ where: { id, organisationId: ORG_ID, deletedAt: null }, select: { status: true } });
+  if (!quote) return { ok: false, message: "Quote not found." };
+  if (quote.status !== "REJECTED") return { ok: false, message: "Only a lost quote has a lost reason." };
+  await db.quote.update({ where: { id }, data: { lostReason: reason, lostNote: note } });
+  return { ok: true };
+}
 
 export async function approveQuote(token: string, name: string, ip: string | null, customerReference?: string): Promise<ApprovalResult> {
   const quote = await db.quote.findFirst({ where: { approvalToken: token, deletedAt: null }, include: { customer: { select: { poRequired: true } } } });
@@ -352,6 +422,7 @@ export async function approveQuote(token: string, name: string, ip: string | nul
   await db.timelineEvent.create({
     data: { customerId: quote.customerId, type: "QUOTE_APPROVED", title: `Quote ${quote.quoteNumber} approved by ${name}` },
   });
+  await closeQuoteChaseFollowUps(quote.id, "Quote approved");
   return { ok: true };
 }
 
@@ -360,7 +431,7 @@ export async function rejectQuote(token: string, reason: string | undefined): Pr
   if (!quote) return { ok: false, message: "Quote not found." };
   if (quote.status === "APPROVED" || quote.status === "REJECTED") return { ok: false, message: "This quote has already been actioned." };
 
-  await db.quote.update({ where: { id: quote.id }, data: { status: "REJECTED" } });
+  await db.quote.update({ where: { id: quote.id }, data: { status: "REJECTED", ...onlineLost(reason) } });
   await db.timelineEvent.create({
     data: {
       customerId: quote.customerId,
@@ -368,6 +439,7 @@ export async function rejectQuote(token: string, reason: string | undefined): Pr
       title: `Quote ${quote.quoteNumber} declined by customer${reason ? `: ${reason}` : ""}`,
     },
   });
+  await closeQuoteChaseFollowUps(quote.id, "Quote lost");
   return { ok: true };
 }
 
@@ -390,6 +462,7 @@ export async function approveQuoteForCustomer(quoteId: string, customerId: strin
   await db.timelineEvent.create({
     data: { customerId, type: "QUOTE_APPROVED", title: `Quote ${quote.quoteNumber} approved by ${name} via the customer portal` },
   });
+  await closeQuoteChaseFollowUps(quote.id, "Quote approved");
   return { ok: true };
 }
 
@@ -398,7 +471,7 @@ export async function rejectQuoteForCustomer(quoteId: string, customerId: string
   if (!quote) return { ok: false, message: "Quote not found." };
   if (quote.status === "APPROVED" || quote.status === "REJECTED") return { ok: false, message: "This quote has already been actioned." };
 
-  await db.quote.update({ where: { id: quote.id }, data: { status: "REJECTED" } });
+  await db.quote.update({ where: { id: quote.id }, data: { status: "REJECTED", ...onlineLost(reason) } });
   await db.timelineEvent.create({
     data: {
       customerId,
@@ -406,6 +479,7 @@ export async function rejectQuoteForCustomer(quoteId: string, customerId: string
       title: `Quote ${quote.quoteNumber} declined by customer via the portal${reason ? `: ${reason}` : ""}`,
     },
   });
+  await closeQuoteChaseFollowUps(quote.id, "Quote lost");
   return { ok: true };
 }
 

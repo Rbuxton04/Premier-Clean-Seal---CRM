@@ -9,7 +9,10 @@ import { linkTakeoffToQuote } from "@/services/takeoff.service";
 import type { SendQuoteResult } from "@/services/quote.service";
 import type { ConvertToJobResult } from "@/services/job.service";
 import { writeAudit, actorContext } from "@/lib/audit";
-import { requireAdmin, ForbiddenError } from "@/lib/permissions";
+import { requireAdmin, ForbiddenError, can } from "@/lib/permissions";
+import { getCurrentUser } from "@/lib/auth";
+import { markQuoteLostSchema, snoozeQuoteFollowUpsSchema } from "@/validators/quote";
+import { sendQuoteFollowUpNow, snoozeQuoteFollowUps } from "@/services/quote-follow-up.service";
 import type { RecordActionResult } from "@/components/record-action-button";
 
 export type QuoteFormState = { ok: boolean; message: string; errors?: Record<string, string> } | null;
@@ -83,7 +86,8 @@ export async function updateQuoteAction(id: string, _prev: QuoteFormState, formD
 }
 
 export async function sendQuoteAction(id: string): Promise<SendQuoteResult> {
-  const result = await QuoteService.sendQuote(id);
+  const actor = await getCurrentUser();
+  const result = await QuoteService.sendQuote(id, actor?.id ?? null);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "SEND", resource: "quote", resourceId: id, after: { emailed: result.emailed }, ip });
   revalidatePath(`/quotes/${id}`);
@@ -119,4 +123,62 @@ export async function deleteQuoteAction(id: string): Promise<RecordActionResult>
     if (err instanceof ForbiddenError) return { ok: false, message: err.message };
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4A, section 4 -- lost reasons and quote follow-ups.
+// ---------------------------------------------------------------------------
+
+async function quoteEditor() {
+  const user = await getCurrentUser();
+  if (!user || !(await can(user.roles, "quotes", "update"))) return null;
+  return user;
+}
+
+function revalidateQuote(id: string): void {
+  revalidatePath(`/quotes/${id}`);
+  revalidatePath("/quotes");
+  revalidatePath("/follow-ups");
+}
+
+/** Staff mark a quote as lost -- a reason is required. Also used to correct the reason on a quote that's already lost. */
+export async function markQuoteLostAction(id: string, input: unknown): Promise<RecordActionResult> {
+  const user = await quoteEditor();
+  if (!user) return { ok: false, message: "You don't have permission to change quotes." };
+  const parsed = markQuoteLostSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Choose why the quote was lost." };
+  const before = await QuoteService.getQuote(id);
+  if (!before) return { ok: false, message: "Quote not found." };
+  const r = before.status === "REJECTED"
+    ? await QuoteService.updateLostReason(id, parsed.data.reason, parsed.data.note)
+    : await QuoteService.markQuoteLost(id, parsed.data.reason, parsed.data.note);
+  if (!r.ok) return { ok: false, message: r.message };
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "UPDATE", resource: "quote.lost", resourceId: id, before: { status: before.status, lostReason: before.lostReason, lostNote: before.lostNote }, after: parsed.data, ip });
+  revalidateQuote(id);
+  return { ok: true, message: before.status === "REJECTED" ? "Reason updated" : "Marked as lost" };
+}
+
+export async function snoozeQuoteFollowUpsAction(id: string, input: unknown): Promise<RecordActionResult> {
+  const user = await quoteEditor();
+  if (!user) return { ok: false, message: "You don't have permission to change quotes." };
+  const parsed = snoozeQuoteFollowUpsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Pick a date." };
+  const before = await QuoteService.getQuote(id);
+  if (!before) return { ok: false, message: "Quote not found." };
+  await snoozeQuoteFollowUps(id, parsed.data.until);
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "UPDATE", resource: "quote.followUpSnooze", resourceId: id, before: { followUpSnoozedUntil: before.followUpSnoozedUntil }, after: { followUpSnoozedUntil: parsed.data.until }, ip });
+  revalidateQuote(id);
+  return { ok: true, message: parsed.data.until ? `Follow-ups snoozed until ${new Date(`${parsed.data.until}T12:00:00Z`).toLocaleDateString("en-GB")}` : "Snooze cleared" };
+}
+
+export async function sendQuoteFollowUpNowAction(id: string, step: number): Promise<RecordActionResult> {
+  const user = await quoteEditor();
+  if (!user) return { ok: false, message: "You don't have permission to change quotes." };
+  const r = await sendQuoteFollowUpNow(id, user.id, step);
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "SEND", resource: "quote.followUp", resourceId: id, after: { step, ok: r.ok, message: r.message }, ip });
+  revalidateQuote(id);
+  return r;
 }

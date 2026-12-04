@@ -10,7 +10,7 @@ import type { WorkEnquiry, WorkQuote } from "@/lib/work-source-math";
 export type LoadedWorkEnquiry = WorkEnquiry & { sector: Sector; leadSourceId: string | null; referralPartnerId: string | null };
 
 export const workQuoteSelect = {
-  id: true, status: true, total: true, deletedAt: true,
+  id: true, status: true, total: true, deletedAt: true, lostReason: true,
   job: { select: { status: true, price: true, deletedAt: true } },
   followUps: { where: { kind: "CALL", completedAt: { not: null }, deletedAt: null }, select: { id: true }, take: 1 },
 } satisfies Prisma.QuoteSelect;
@@ -23,7 +23,7 @@ export function toWorkQuote(q: QuoteRow): WorkQuote {
     status: q.status,
     total: Number(q.total),
     deleted: q.deletedAt != null,
-    lostReason: null, // Quote.lostReason arrives in section 4
+    lostReason: q.lostReason,
     hadFollowUpCall: q.followUps.length > 0,
     job: q.job && !q.job.deletedAt ? { status: q.job.status, price: Number(q.job.price) } : null,
   };

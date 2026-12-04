@@ -84,6 +84,8 @@ backup you can trust.
    refer work, including soft-deleted ones),
    `partnerActivities` (Phase 4A, section 3 -- the contact log on each
    partner: calls, visits, thank-yous),
+   `quoteFollowUpLogs` (Phase 4A, section 4 -- which quote follow-up
+   steps have run for each quote, when, and any error),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -111,6 +113,7 @@ backup you can trust.
    `referralPartners`, then `enquiries` (or restore those columns as null
    and update them afterwards). `partnerActivities` references
    `referralPartners` and `users` -- restore it after both.
+   `quoteFollowUpLogs` references `quotes` -- restore it after that.
    `followUps` references `organisations` and, optionally, `customers`,
    `enquiries`, `quotes`, `jobs`, `referralPartners` and `users`
    (assignee) -- restore it after all of those.
