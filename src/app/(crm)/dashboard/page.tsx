@@ -35,6 +35,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { can, hasAnyRole } from "@/lib/permissions";
 import { getSnoozeOptions, listAssignees, listDueToday } from "@/services/follow-up.service";
 import { FollowUpsCard } from "./follow-ups-card";
+import { WorkSourceDashboardCard } from "@/components/work-source/work-source-report";
 
 export const dynamic = "force-dynamic";
 
@@ -149,6 +150,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     dbOnline && me && (await can(me.roles, "followUps", "read"))
       ? await Promise.all([listDueToday(me.id), getSnoozeOptions(), listAssignees()]).catch((err) => { console.error("Follow-ups card failed:", err); return null; })
       : null;
+  // Phase 4A, section 6 -- compact "Where work comes from" (links to the Insights report).
+  const showWorkSource = dbOnline && me ? await can(me.roles, "insights", "read").catch(() => false) : false;
   const crewMetrics = dbOnline
     ? await getCrewMetrics(sectorFilter ?? undefined).catch((err) => { console.error("Crew metrics failed:", err); return null; })
     : null;
@@ -198,6 +201,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       {sectorSplit && <SectorSplitCard report={sectorSplit} />}
 
       {crewMetrics && <CrewCard metrics={crewMetrics} />}
+
+      {showWorkSource && <WorkSourceDashboardCard sector={sectorFilter ?? undefined} />}
 
       {charts && (
         <div className="grid gap-4 lg:grid-cols-2">

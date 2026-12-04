@@ -143,3 +143,48 @@ export function followUpEffect(quotes: WorkQuote[]): FollowUpEffect {
   }
   return { withCall: { ...w, winRate: rate(w.won, w.sent) }, withoutCall: { ...wo, winRate: rate(wo.won, wo.sent) } };
 }
+
+// ---------------------------------------------------------------------------
+// Section 6 -- the report's period presets.
+// ---------------------------------------------------------------------------
+
+export const workPeriods = ["90d", "6m", "12m", "ytd", "all"] as const;
+export type WorkPeriod = (typeof workPeriods)[number];
+export const workPeriodLabels: Record<WorkPeriod, string> = {
+  "90d": "Last 90 days",
+  "6m": "Last 6 months",
+  "12m": "Last 12 months",
+  ytd: "This year",
+  all: "All time",
+};
+
+/** UK calendar dates: `from` inclusive (null = no start), `to` = today. */
+export function workPeriodRange(period: WorkPeriod, today: string): { from: string | null; to: string } {
+  const [y, m, d] = today.split("-").map(Number);
+  const iso = (dt: Date) => dt.toISOString().slice(0, 10);
+  const monthsBack = (n: number) => {
+    // Same day n months earlier, clamped to the month's last day (31 Aug - 6m = 28/29 Feb).
+    const target = new Date(Date.UTC(y, m - 1 - n, 1));
+    const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    return iso(new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, last))));
+  };
+  switch (period) {
+    case "90d":
+      return { from: iso(new Date(Date.UTC(y, m - 1, d - 89))), to: today };
+    case "6m":
+      return { from: monthsBack(6), to: today };
+    case "12m":
+      return { from: monthsBack(12), to: today };
+    case "ytd":
+      return { from: `${y}-01-01`, to: today };
+    case "all":
+      return { from: null, to: today };
+  }
+}
+
+/** Share of enquiries with no source recorded -- shown so the owner knows how complete the picture is. */
+export function unknownShare(groups: Array<{ key: string | null; stats: WorkStats }>): { unknown: number; total: number; percent: number | null } {
+  const total = groups.reduce((n, g) => n + g.stats.enquiries, 0);
+  const unknown = groups.find((g) => g.key === null)?.stats.enquiries ?? 0;
+  return { unknown, total, percent: total ? Math.round((unknown / total) * 1000) / 10 : null };
+}

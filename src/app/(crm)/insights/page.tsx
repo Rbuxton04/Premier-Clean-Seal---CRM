@@ -17,6 +17,8 @@ import { dateToUkWallTime } from "@/lib/crew-booking";
 import { getOperativeTable } from "@/services/crew-metrics.service";
 import type { OperativeRow } from "@/lib/crew-metrics";
 import { TopPartnersCard } from "@/components/partners/top-partners-card";
+import { WorkSourceReport } from "@/components/work-source/work-source-report";
+import { workPeriods, type WorkPeriod } from "@/lib/work-source-math";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ async function loadInsights(sector?: Sector) {
   }
 }
 
-export default async function InsightsPage({ searchParams }: { searchParams: { crew?: string } }) {
+export default async function InsightsPage({ searchParams }: { searchParams: { crew?: string; wp?: string } }) {
   const sectorFilter = await getSectorFilter();
   const { reports, quickStats, dbOnline } = await loadInsights(sectorFilter ?? undefined);
   // Phase 3, section 4 -- per-operative figures are ADMIN ONLY.
@@ -40,6 +42,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: { c
     ? await getOperativeTable(crewRange.start, crewRange.end, sectorFilter ?? undefined).catch(() => null)
     : null;
   const aiConfigured = isAiConfigured();
+  const workPeriod: WorkPeriod = (workPeriods as readonly string[]).includes(searchParams.wp ?? "") ? (searchParams.wp as WorkPeriod) : "12m";
 
   return (
     <div className="space-y-6">
@@ -129,6 +132,8 @@ export default async function InsightsPage({ searchParams }: { searchParams: { c
               </CardContent>
             </Card>
           )}
+
+          <WorkSourceReport period={workPeriod} sector={sectorFilter ?? undefined} basePath="/insights" />
 
           <TopPartnersCard sector={sectorFilter ?? undefined} />
 

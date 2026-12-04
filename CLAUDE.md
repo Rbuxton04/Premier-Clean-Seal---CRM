@@ -287,3 +287,27 @@ history; no git tags mark milestones):
   technician-only users. Pure modules: `crew-capacity.ts`,
   `crew-booking.ts`, `labour-math.ts`, `crew-metrics.ts`, each with a
   `check-*.mjs`.
+- **Phase 4A (winning work)**: `FollowUp` (call/email/visit/other
+  reminders on a customer/enquiry/quote/job/partner; snooze skips
+  non-working days and bank holidays; `/follow-ups`, a dashboard card and
+  My day). `LeadSource` (Settings -> Lead sources, Admin) on every
+  enquiry, incl. an optional "How did you hear about us?" field on the
+  public form (with a tradesperson-name box);
+  `ReferralPartner` + `PartnerActivity` (`/partners`, auto thank-you and
+  "gone quiet" follow-ups, created once only). Quote follow-ups:
+  `Quote.sentAt/viewedAt`, per-sector steps in
+  `SectorDefaults.quoteFollowUpSteps` (call step on, email steps off by
+  default), `QuoteFollowUpLog` (one row per quote per step, so a step never
+  runs twice), only quotes sent after `Organisation.quoteFollowUpsFrom`;
+  a lost reason is required when marking a quote lost. Google review
+  requests: `ReviewRequest` (one per job, tracked `/r/<token>` click, 7-day
+  reminder, max one per customer per 12 months, only jobs completed after
+  the sector was switched on; deliberately NO rating filter).
+  `Customer.unsubscribedAt` / `smsStoppedAt` are the hard stops for every
+  automatic message. Crons `quote-follow-ups` (also the quiet-partner
+  check) and `review-requests` run after `invoice-chasers`. "Where work
+  comes from" (Insights, `?wp=` period, plus a dashboard card) respects the
+  sector switch; `/follow-ups`, `/partners` and the Marketing review stats
+  are deliberately unfiltered. Pure modules: `follow-up-math.ts`,
+  `lead-source.ts`, `quote-follow-up-math.ts`, `review-math.ts`,
+  `work-source-math.ts`, each with a `check-*.mjs`.
