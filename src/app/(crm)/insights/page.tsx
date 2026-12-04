@@ -8,6 +8,14 @@ import { GenerateInsightButton } from "./generate-insight-button";
 import type { Sector } from "@prisma/client";
 import { SectorFilterNotice } from "@/components/sector-filter-notice";
 import { getSectorFilter } from "@/lib/sector-filter";
+import Link from "next/link";
+import { getCurrentUser } from "@/lib/auth";
+import { hasRole } from "@/lib/permissions";
+import { formatGBP } from "@/lib/utils";
+import { monthRange } from "@/lib/crew-metrics";
+import { dateToUkWallTime } from "@/lib/crew-booking";
+import { getOperativeTable } from "@/services/crew-metrics.service";
+import type { OperativeRow } from "@/lib/crew-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +28,16 @@ async function loadInsights(sector?: Sector) {
   }
 }
 
-export default async function InsightsPage() {
+export default async function InsightsPage({ searchParams }: { searchParams: { crew?: string } }) {
   const sectorFilter = await getSectorFilter();
   const { reports, quickStats, dbOnline } = await loadInsights(sectorFilter ?? undefined);
+  // Phase 3, section 4 -- per-operative figures are ADMIN ONLY.
+  const isAdmin = hasRole(await getCurrentUser(), "ADMIN");
+  const crewLast = searchParams.crew === "last";
+  const crewRange = monthRange(dateToUkWallTime(new Date()).date, crewLast ? -1 : 0);
+  const operativeRows: OperativeRow[] | null = isAdmin && dbOnline
+    ? await getOperativeTable(crewRange.start, crewRange.end, sectorFilter ?? undefined).catch(() => null)
+    : null;
   const aiConfigured = isAiConfigured();
 
   return (
@@ -70,6 +85,48 @@ export default async function InsightsPage() {
                 </CardContent>
               </Card>
             </div>
+          )}
+
+          {operativeRows && (
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-base">Crew by operative <span className="text-xs font-normal text-muted-foreground">(Admin only)</span></CardTitle>
+                <div className="flex gap-1 text-xs">
+                  <Link href="/insights" className={`rounded-full border px-2.5 py-1 ${!crewLast ? "border-brand-plum bg-brand-plum text-white" : "hover:bg-accent"}`}>This month</Link>
+                  <Link href="/insights?crew=last" className={`rounded-full border px-2.5 py-1 ${crewLast ? "border-brand-plum bg-brand-plum text-white" : "hover:bg-accent"}`}>Last month</Link>
+                </div>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-2 font-medium">Operative</th>
+                      <th className="py-2 text-right font-medium">Man-days worked</th>
+                      <th className="py-2 text-right font-medium">Available</th>
+                      <th className="py-2 text-right font-medium">Utilisation</th>
+                      <th className="py-2 text-right font-medium">Completed jobs</th>
+                      <th className="py-2 text-right font-medium">£ per man-day</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {operativeRows.map((r) => (
+                      <tr key={r.userId} className="border-b last:border-0">
+                        <td className="py-2">{r.name}</td>
+                        <td className="py-2 text-right">{r.manDaysWorked}</td>
+                        <td className="py-2 text-right">{r.available}</td>
+                        <td className="py-2 text-right">{r.utilisation == null ? "—" : `${r.utilisation}%`}</td>
+                        <td className="py-2 text-right">{r.jobs}</td>
+                        <td className="py-2 text-right">{r.perManDay == null ? "—" : formatGBP(r.perManDay)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Revenue on a completed job (ex VAT) is shared between the people who worked it by their hours, so these add up to the company figure.
+                  Jobs with no labour recorded are left out.
+                </p>
+              </CardContent>
+            </Card>
           )}
 
           <Card>

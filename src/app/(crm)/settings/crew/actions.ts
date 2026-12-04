@@ -20,6 +20,8 @@ export async function saveCrewSettingsAction(_prev: SaveCrewSettingsState, formD
     workingWeekdays: formData.getAll("workingWeekdays"),
     workingDayHours: formData.get("workingDayHours"),
     countBankHolidays: formData.get("countBankHolidays") === "on",
+    planMetresPerManDay: String(formData.get("planMetresPerManDay") ?? "").trim() || null,
+    planBathroomsPerManDay: String(formData.get("planBathroomsPerManDay") ?? "").trim() || null,
   });
   if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Check the form and try again." };
 
@@ -28,7 +30,7 @@ export async function saveCrewSettingsAction(_prev: SaveCrewSettingsState, formD
   const { userId, ip } = await actorContext();
   await writeAudit({
     userId, action: "UPDATE", resource: "settings.crew",
-    before: { workingWeekdays: before.workingWeekdays, workingDayHours: before.workingDayHours, countBankHolidays: before.countBankHolidays },
+    before: { workingWeekdays: before.workingWeekdays, workingDayHours: before.workingDayHours, countBankHolidays: before.countBankHolidays, planMetresPerManDay: before.planMetresPerManDay, planBathroomsPerManDay: before.planBathroomsPerManDay },
     after: parsed.data, ip,
   });
   revalidatePath("/settings/crew");

@@ -14,7 +14,7 @@ function SaveButton() {
   return <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save changes"}</Button>;
 }
 
-export function CrewSettingsForm({ defaults }: { defaults: { workingWeekdays: number[]; workingDayHours: number; countBankHolidays: boolean } }) {
+export function CrewSettingsForm({ defaults }: { defaults: { workingWeekdays: number[]; workingDayHours: number; countBankHolidays: boolean; planMetresPerManDay: number | null; planBathroomsPerManDay: number | null } }) {
   const [state, formAction] = useFormState<SaveCrewSettingsState, FormData>(saveCrewSettingsAction, null);
   return (
     <form action={formAction} className="max-w-2xl">
@@ -47,6 +47,20 @@ export function CrewSettingsForm({ defaults }: { defaults: { workingWeekdays: nu
               <span className="block text-xs text-muted-foreground">England &amp; Wales, from GOV.UK&apos;s official list.</span>
             </span>
           </label>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Planning reference lines (optional)</legend>
+            <p className="text-xs text-muted-foreground">Shown next to the actual productivity on the dashboard and Insights. Leave blank for none.</p>
+            <div className="flex flex-wrap gap-4">
+              <div className="w-48 space-y-1.5">
+                <Label htmlFor="planMetresPerManDay">Metres per man-day</Label>
+                <Input id="planMetresPerManDay" name="planMetresPerManDay" type="number" min={0} step={0.5} defaultValue={defaults.planMetresPerManDay ?? ""} />
+              </div>
+              <div className="w-48 space-y-1.5">
+                <Label htmlFor="planBathroomsPerManDay">Bathrooms per man-day</Label>
+                <Input id="planBathroomsPerManDay" name="planBathroomsPerManDay" type="number" min={0} step={0.1} defaultValue={defaults.planBathroomsPerManDay ?? ""} />
+              </div>
+            </div>
+          </fieldset>
           <div className="flex items-center gap-3">
             <SaveButton />
             {state && <span role="status" className={state.ok ? "text-sm text-emerald-600" : "text-sm text-destructive"}>{state.message}</span>}

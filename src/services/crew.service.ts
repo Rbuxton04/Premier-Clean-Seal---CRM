@@ -17,6 +17,8 @@ export type CrewSettings = WorkingPattern & {
   bankHolidayTitles: Record<IsoDate, string>;
   bankHolidaysFetchedAt: Date | null;
   bankHolidayError: string | null;
+  planMetresPerManDay: number | null;
+  planBathroomsPerManDay: number | null;
 };
 
 export type OperativeOption = { id: string; name: string; createdAt: Date };
@@ -34,7 +36,7 @@ export type AbsenceItem = {
 
 export async function getCrewSettings(): Promise<CrewSettings> {
   const [org, bh] = await Promise.all([
-    db.organisation.findUniqueOrThrow({ where: { id: ORG_ID }, select: { workingWeekdays: true, workingDayHours: true, countBankHolidays: true } }),
+    db.organisation.findUniqueOrThrow({ where: { id: ORG_ID }, select: { workingWeekdays: true, workingDayHours: true, countBankHolidays: true, planMetresPerManDay: true, planBathroomsPerManDay: true } }),
     getBankHolidays(),
   ]);
   const weekdays = (org.workingWeekdays ?? []).filter((d) => d >= 1 && d <= 7);
@@ -46,13 +48,15 @@ export async function getCrewSettings(): Promise<CrewSettings> {
     bankHolidayTitles: Object.fromEntries(bh.events.map((e) => [e.date, e.title])),
     bankHolidaysFetchedAt: bh.fetchedAt,
     bankHolidayError: bh.error,
+    planMetresPerManDay: org.planMetresPerManDay != null ? Number(org.planMetresPerManDay) : null,
+    planBathroomsPerManDay: org.planBathroomsPerManDay != null ? Number(org.planBathroomsPerManDay) : null,
   };
 }
 
-export async function saveCrewSettings(input: { workingWeekdays: number[]; workingDayHours: number; countBankHolidays: boolean }): Promise<void> {
+export async function saveCrewSettings(input: { workingWeekdays: number[]; workingDayHours: number; countBankHolidays: boolean; planMetresPerManDay: number | null; planBathroomsPerManDay: number | null }): Promise<void> {
   await db.organisation.update({
     where: { id: ORG_ID },
-    data: { workingWeekdays: Array.from(new Set(input.workingWeekdays)).sort((a, b) => a - b), workingDayHours: input.workingDayHours, countBankHolidays: input.countBankHolidays },
+    data: { workingWeekdays: Array.from(new Set(input.workingWeekdays)).sort((a, b) => a - b), workingDayHours: input.workingDayHours, countBankHolidays: input.countBankHolidays, planMetresPerManDay: input.planMetresPerManDay, planBathroomsPerManDay: input.planBathroomsPerManDay },
   });
 }
 

@@ -28,6 +28,8 @@ import { RepeatRevenueChart } from "@/components/charts/repeat-revenue-chart";
 import { GenerateInsightButton } from "../insights/generate-insight-button";
 import { getSectorSplitReport, type SectorSplitPreset } from "@/services/sector-split.service";
 import { SectorSplitCard } from "./sector-split-card";
+import { CrewCard } from "./crew-card";
+import { getCrewMetrics } from "@/services/crew-metrics.service";
 
 export const dynamic = "force-dynamic";
 
@@ -134,6 +136,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
 
   const splitPreset = SECTOR_SPLIT_PRESETS.find((p) => p === searchParams.splitPeriod) ?? "month";
   const sectorSplit = dbOnline ? await getSectorSplitReport(splitPreset).catch(() => null) : null;
+  const crewMetrics = dbOnline
+    ? await getCrewMetrics(sectorFilter ?? undefined).catch((err) => { console.error("Crew metrics failed:", err); return null; })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -168,6 +173,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       </div>
 
       {sectorSplit && <SectorSplitCard report={sectorSplit} />}
+
+      {crewMetrics && <CrewCard metrics={crewMetrics} />}
 
       {charts && (
         <div className="grid gap-4 lg:grid-cols-2">

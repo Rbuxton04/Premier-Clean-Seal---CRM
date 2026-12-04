@@ -8,6 +8,9 @@ export const crewSettingsSchema = z.object({
   workingWeekdays: z.array(z.coerce.number().int().min(1).max(7)).min(1, "Pick at least one working day."),
   workingDayHours: z.coerce.number().min(1, "At least 1 hour.").max(24, "At most 24 hours."),
   countBankHolidays: z.boolean(),
+  // Phase 3, section 4 -- optional planning reference lines; blank = none.
+  planMetresPerManDay: z.coerce.number().positive("Must be more than 0.").max(100000).nullable(),
+  planBathroomsPerManDay: z.coerce.number().positive("Must be more than 0.").max(1000).nullable(),
 });
 
 export const absenceKinds = ["HOLIDAY", "TRAINING", "UNAVAILABLE"] as const;

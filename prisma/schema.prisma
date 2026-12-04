@@ -40,9 +40,13 @@ model Organisation {
   // scheduling and utilisation. workingDayHours is an editable assumption:
   // the hours that count as one man-day (man-days = hours / this). Bank
   // holidays are England & Wales, from GOV.UK (see BankHolidayCache).
-  workingWeekdays   Int[]   @default([1, 2, 3, 4, 5])
-  workingDayHours   Decimal @default(8) @db.Decimal(4, 2)
-  countBankHolidays Boolean @default(true)
+  workingWeekdays        Int[]    @default([1, 2, 3, 4, 5])
+  workingDayHours        Decimal  @default(8) @db.Decimal(4, 2)
+  countBankHolidays      Boolean  @default(true)
+  // Phase 3, section 4 -- optional planning reference lines for the crew
+  // productivity figures (blank = no line drawn).
+  planMetresPerManDay    Decimal? @db.Decimal(8, 2)
+  planBathroomsPerManDay Decimal? @db.Decimal(8, 2)
 
   // Business & CIS details, section 4 -- shown on invoices "as a limited
   // company should" and used to compute CIS deductions. All nullable and

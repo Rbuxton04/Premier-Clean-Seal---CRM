@@ -36,7 +36,7 @@ export default async function CrewSettingsPage() {
         </p>
       </div>
 
-      <CrewSettingsForm defaults={{ workingWeekdays: settings.workingWeekdays, workingDayHours: settings.workingDayHours, countBankHolidays: settings.countBankHolidays }} />
+      <CrewSettingsForm defaults={{ workingWeekdays: settings.workingWeekdays, workingDayHours: settings.workingDayHours, countBankHolidays: settings.countBankHolidays, planMetresPerManDay: settings.planMetresPerManDay, planBathroomsPerManDay: settings.planBathroomsPerManDay }} />
 
       <Card className="max-w-2xl">
         <CardHeader>

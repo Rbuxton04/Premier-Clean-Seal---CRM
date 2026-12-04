@@ -2,6 +2,7 @@ import type { Sector } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { isAiConfigured, getAiProvider } from "@/lib/ai";
+import { getCrewWeekStats } from "@/services/crew-metrics.service";
 import { formatGBP } from "@/lib/utils";
 import {
   topColours,
@@ -99,10 +100,12 @@ type WeeklyDigest = {
   technicianPerformance: Array<{ name: string; jobsCompleted: number; avgSatisfaction: number | null }>;
   quickStats: QuickStats;
   leadConversion: { totalEnquiries: number; conversionPct: number };
+  /** Phase 3, section 4 -- crew figures for the period. Null if they couldn't be computed. */
+  crew: { manDaysWorked: number; available: number; utilisation: number | null; poundsPerManDay: number | null; excluded: number } | null;
 };
 
 async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<WeeklyDigest> {
-  const [weekRevenue, revenueMonths, jobsCompletedThisWeek, colours, products, services, avgValue, repeatPct, techPerf, quickStats, conversion] =
+  const [weekRevenue, revenueMonths, jobsCompletedThisWeek, colours, products, services, avgValue, repeatPct, techPerf, quickStats, conversion, crew] =
     await Promise.all([
       db.invoice.aggregate({ _sum: { amount: true }, where: { paidAt: { gte: periodStart }, customer: { organisationId: ORG_ID }, deletedAt: null } }),
       revenueByMonth(1),
@@ -115,6 +118,7 @@ async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<We
       technicianPerformance(),
       getQuickStats(),
       leadConversion(),
+      getCrewWeekStats(periodStart, periodEnd).catch(() => null),
     ]);
 
   return {
@@ -128,6 +132,9 @@ async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<We
     technicianPerformance: techPerf.slice(0, 5),
     quickStats,
     leadConversion: { totalEnquiries: conversion.totalEnquiries, conversionPct: conversion.conversionPct },
+    crew: crew
+      ? { manDaysWorked: crew.manDaysWorked, available: crew.available, utilisation: crew.utilisation, poundsPerManDay: crew.money.all.perManDay, excluded: crew.money.excluded }
+      : null,
   };
 }
 
@@ -144,6 +151,14 @@ function buildFallbackSummary(digest: WeeklyDigest): string {
   lines.push(
     `${digest.quickStats.dueFollowUpCount} customer(s) are due a follow-up reminder and ${digest.quickStats.likelyToRebookCount} look likely to rebook soon.`
   );
+  if (digest.crew) {
+    const c = digest.crew;
+    lines.push(
+      `Crew: ${c.manDaysWorked} man-days worked of ${c.available} available${c.utilisation != null ? ` (${c.utilisation}% utilisation)` : ""}` +
+        `${c.poundsPerManDay != null ? `, ${formatGBP(c.poundsPerManDay)} per man-day` : ""}` +
+        `${c.excluded ? ` (${c.excluded} completed job(s) without labour left out)` : ""}.`
+    );
+  }
   lines.push(`Repeat customer rate: ${digest.repeatCustomerPct}%. Average job value: ${formatGBP(digest.avgJobValue)}.`);
   lines.push("Enable AI (set AI_API_KEY) for a fuller narrative report and revenue forecast.");
   return lines.join(" ");
