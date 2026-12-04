@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandSwoosh } from "./brand-swoosh";
-import { visibleNavGroups } from "./nav-items";
+import { visibleNavGroups, type NavBadges } from "./nav-items";
 import type { Role } from "@prisma/client";
 import { SectorSwitch } from "./sector-switch";
 import type { SectorCookieValue } from "@/lib/sector";
@@ -16,7 +16,7 @@ import type { SectorCookieValue } from "@/lib/sector";
 // `hidden md:flex`, so it renders nothing below md) — same nav data via
 // nav-items.ts, presented as a slide-in panel with its own trigger since
 // there's no shared Dialog primitive in this codebase to build on.
-export function MobileNav({ roles, sectorFilter, isOperative = false }: { roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean }) {
+export function MobileNav({ roles, sectorFilter, isOperative = false, badges }: { roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean; badges?: NavBadges }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const groups = visibleNavGroups(roles, isOperative);
@@ -41,10 +41,11 @@ export function MobileNav({ roles, sectorFilter, isOperative = false }: { roles:
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Open menu"
-        className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent md:hidden"
+        aria-label={badges && Object.values(badges).some((n) => n > 0) ? "Open menu (follow-ups due)" : "Open menu"}
+        className="relative -ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent md:hidden"
       >
         <Menu className="h-5 w-5" />
+        {badges && Object.values(badges).some((n) => n > 0) && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-brand-plum-bright" aria-hidden />}
       </button>
 
       {open && (
@@ -102,6 +103,11 @@ export function MobileNav({ roles, sectorFilter, isOperative = false }: { roles:
                         >
                           <Icon className="h-4 w-4" aria-hidden />
                           {label}
+                          {badges?.[href] ? (
+                            <span className="ml-auto min-w-[1.25rem] rounded-full bg-brand-plum-bright px-1.5 text-center text-[11px] font-semibold leading-5 text-white" aria-label={`${badges[href]} due`}>
+                              {badges[href]}
+                            </span>
+                          ) : null}
                         </Link>
                       );
                     })}

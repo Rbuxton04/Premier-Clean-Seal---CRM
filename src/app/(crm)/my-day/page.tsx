@@ -5,6 +5,8 @@ import { addDays, isIsoDate } from "@/lib/crew-capacity";
 import { dateToUkWallTime } from "@/lib/crew-booking";
 import { getMyDay } from "@/services/my-day.service";
 import { MyDayCardView } from "./my-day-card";
+import { getSnoozeOptions, listAssignees, listMyDayFollowUps } from "@/services/follow-up.service";
+import { FollowUpRow } from "@/components/follow-ups/follow-up-row";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +32,13 @@ export default async function MyDayPage({ searchParams }: { searchParams: { date
   const today = dateToUkWallTime(new Date()).date;
   const date = searchParams.date && isIsoDate(searchParams.date) ? searchParams.date : today;
   if (!user) return <p className="p-4 text-sm">Please sign in.</p>;
-  const day = await getMyDay(user.id, date);
+  const [day, followUps, snoozeOptions, assignees] = await Promise.all([
+    getMyDay(user.id, date),
+    // Phase 4A, section 1 -- the user's own follow-ups due this day (today: plus anything overdue).
+    listMyDayFollowUps(user.id, date).catch(() => []),
+    getSnoozeOptions(),
+    listAssignees(),
+  ]);
   const prev = addDays(date, -1);
   const next = addDays(date, 1);
 
@@ -84,6 +92,22 @@ export default async function MyDayPage({ searchParams }: { searchParams: { date
             </li>
           ))}
         </ol>
+      )}
+
+      {followUps.length > 0 && (
+        <section aria-labelledby="my-day-follow-ups" className="space-y-2">
+          <h2 id="my-day-follow-ups" className="font-display text-base font-semibold">
+            Your follow-ups <span className="rounded-full bg-brand-plum/10 px-2 text-xs font-semibold text-brand-plum">{followUps.length}</span>
+          </h2>
+          <ul className="space-y-2">
+            {followUps.map((f) => (
+              <li key={f.id}>
+                <FollowUpRow item={f} today={today} snoozeOptions={snoozeOptions} assignees={assignees} meId={user.id} canEdit compact />
+              </li>
+            ))}
+          </ul>
+          <p className="text-center text-xs"><Link href="/follow-ups?scope=mine" className="text-primary underline">All your follow-ups</Link></p>
+        </section>
       )}
     </div>
   );

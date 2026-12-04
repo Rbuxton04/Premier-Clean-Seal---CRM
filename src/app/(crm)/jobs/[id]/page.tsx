@@ -19,6 +19,7 @@ import { applicationAreaLabels } from "@/validators/completion";
 import { JobFieldsForm } from "./job-fields-form";
 import { DeleteJobButton } from "../delete-job-button";
 import { getCurrentUser } from "@/lib/auth";
+import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 import { canViewFinancials, hasRole, hasAnyRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -232,6 +233,8 @@ export default async function JobDetailPage({ params }: { params: { id: string }
               {job.property && <p className="text-sm text-muted-foreground">{job.property.addressLine1}, {job.property.postcode}</p>}
             </CardContent>
           </Card>
+
+          <RecordFollowUps refs={{ jobId: job.id }} defaultTitle={`Call ${job.customer.name} about job ${job.jobNumber}`} />
 
           {job.quote && (
             <Card>

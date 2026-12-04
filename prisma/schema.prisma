@@ -114,6 +114,7 @@ model Organisation {
   updatedAt               DateTime                 @updatedAt
   jobBookings             JobBooking[]
   jobLabour               JobLabour[]
+  followUps               FollowUp[]
 }
 
 enum Role {
@@ -163,10 +164,12 @@ model User {
   // (calendar rows, crew pickers) and utilisation. Independent of roles:
   // the directors are ADMIN but also do jobs. Backfilled true for every
   // user holding TECHNICIAN; only active operatives count.
-  isOperative Boolean        @default(false)
-  absences    StaffAbsence[]
-  bookings    JobBooking[]
-  labour      JobLabour[]    @relation("JobLabourWorker")
+  isOperative       Boolean        @default(false)
+  absences          StaffAbsence[]
+  bookings          JobBooking[]
+  labour            JobLabour[]    @relation("JobLabourWorker")
+  // Phase 4A, section 1
+  followUpsAssigned FollowUp[]     @relation("FollowUpAssignee")
 }
 
 model Permission {
@@ -289,6 +292,7 @@ model Customer {
   tags            Tag[]               @relation("CustomerTags")
   hotelProperties HotelProperty[]
   takeoffs        Takeoff[]
+  followUps       FollowUp[]
 
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -453,6 +457,7 @@ model Enquiry {
   files      MediaFile[]
   aiAnalysis AIAnalysis?
   quotes     Quote[]
+  followUps  FollowUp[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -528,6 +533,7 @@ model Quote {
   lineItems         QuoteLineItem[]
   job               Job?
   takeoffs          Takeoff[]
+  followUps         FollowUp[]
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
   // Soft delete — mirrors Customer.deletedAt / Job.deletedAt.
@@ -683,6 +689,7 @@ model Job {
   takeoffs    Takeoff[]
   bookings    JobBooking[]
   labour      JobLabour[]
+  followUps   FollowUp[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1958,4 +1965,68 @@ model XeroSyncLog {
   error           String?
 
   @@index([organisationId, startedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Follow-ups (Phase 4A, section 1)
+// ---------------------------------------------------------------------------
+
+enum FollowUpKind {
+  CALL
+  EMAIL
+  VISIT
+  OTHER
+}
+
+// Where a follow-up came from. MANUAL = a person added it; QUOTE_CHASE =
+// the quote follow-up schedule's call task (section 4); PARTNER = a
+// referral partner thank-you / gone-quiet prompt (section 3); OUTREACH is
+// reserved for Phase 4B.
+enum FollowUpSource {
+  MANUAL
+  QUOTE_CHASE
+  PARTNER
+  OUTREACH
+}
+
+// The shared to-do list. dueDate is a calendar date (UK). Optional links to
+// the record it is about -- any mix, usually one. completedAt set = done
+// (outcome is the optional note typed on Done). Snoozing moves dueDate and
+// keeps the ORIGINAL due date in snoozedFrom (set once, on the first
+// snooze). Soft-deleted only.
+model FollowUp {
+  id             String         @id @default(cuid())
+  organisationId String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id])
+  dueDate        DateTime       @db.Date
+  kind           FollowUpKind   @default(CALL)
+  title          String
+  note           String?
+  customerId     String?
+  customer       Customer?      @relation(fields: [customerId], references: [id])
+  enquiryId      String?
+  enquiry        Enquiry?       @relation(fields: [enquiryId], references: [id])
+  quoteId        String?
+  quote          Quote?         @relation(fields: [quoteId], references: [id])
+  jobId          String?
+  job            Job?           @relation(fields: [jobId], references: [id])
+  assignedToId   String?
+  assignedTo     User?          @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
+  source         FollowUpSource @default(MANUAL)
+  completedAt    DateTime?
+  // Plain scalars (no relation) -- same convention as Job.deletedById.
+  completedById  String?
+  outcome        String?
+  snoozedFrom    DateTime?      @db.Date
+  createdById    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+
+  @@index([organisationId, completedAt, dueDate])
+  @@index([assignedToId, dueDate])
+  @@index([customerId])
+  @@index([enquiryId])
+  @@index([quoteId])
+  @@index([jobId])
 }

@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Inbox, Users, FileText, Wrench, CalendarDays,
   Images, FolderOpen, Layers, Receipt, ShieldCheck, Megaphone, Sparkles, Search, Map, PoundSterling, Building2, FileBadge, Ruler,
-  Palmtree, Sun,
+  Palmtree, Sun, ListTodo,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Role } from "@prisma/client";
@@ -21,6 +21,8 @@ export const navGroups: NavGroup[] = [
       // Phase 3, section 5 -- shown to anyone who "works on the tools", whatever their roles.
       { href: "/my-day", label: "My day", icon: Sun, operativeOnly: true },
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      // Phase 4A, section 1 -- badge = the user's own overdue + due today.
+      { href: "/follow-ups", label: "Follow-ups", icon: ListTodo },
     ],
   },
   {
@@ -75,7 +77,7 @@ export const navGroups: NavGroup[] = [
 // hotel corridor's rooms done/snag/no-access as the day's work happens is
 // exactly the field use case this feature is built for. Certifications is
 // included read-only so a technician can check their own CSCS/DBS expiry.
-const TECHNICIAN_ALLOWED_HREFS = new Set(["/my-day", "/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents", "/days-off"]);
+const TECHNICIAN_ALLOWED_HREFS = new Set(["/my-day", "/follow-ups", "/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents", "/days-off"]);
 
 /** Single-role visibility rule that visibleNavGroups() unions across all of a user's roles — most-permissive wins. */
 function roleCanSeeItem(role: Role, item: NavItem): boolean {
@@ -91,6 +93,9 @@ function roleCanSeeItem(role: Role, item: NavItem): boolean {
 // Roles are additive: an item shows if ANY of the user's roles would show it
 // on its own (e.g. ADMIN + TECHNICIAN sees the full admin nav, not the
 // technician-restricted one, since ADMIN alone already grants everything).
+/** Per-href counts shown as a pill next to a nav item (e.g. follow-ups due). */
+export type NavBadges = Record<string, number>;
+
 export function visibleNavGroups(roles: Role[], isOperative = false): NavGroup[] {
   return navGroups
     .map((group) => ({

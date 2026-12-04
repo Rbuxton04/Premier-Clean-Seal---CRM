@@ -18,6 +18,7 @@ import { EnquiryFieldsForm } from "./enquiry-fields-form";
 import { AiAnalysisPanel } from "./ai-analysis-panel";
 import type { Findings } from "@/lib/ai/provider";
 import { LinkToCustomerButton, ConvertToCustomerButton } from "./enquiry-convert-buttons";
+import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +141,8 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
               />
             </CardContent>
           </Card>
+
+          <RecordFollowUps refs={{ enquiryId: enquiry.id }} defaultTitle={`Call ${enquiry.name} about their enquiry`} />
 
           <Card>
             <CardHeader><CardTitle>Customer</CardTitle></CardHeader>

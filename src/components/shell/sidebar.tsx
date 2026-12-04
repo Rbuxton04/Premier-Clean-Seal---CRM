@@ -6,10 +6,10 @@ import { usePathname } from "next/navigation";
 import { Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandSwoosh } from "./brand-swoosh";
-import { visibleNavGroups } from "./nav-items";
+import { visibleNavGroups, type NavBadges } from "./nav-items";
 import type { Role } from "@prisma/client";
 
-export function Sidebar({ roles, isOperative = false }: { roles: Role[]; isOperative?: boolean }) {
+export function Sidebar({ roles, isOperative = false, badges }: { roles: Role[]; isOperative?: boolean; badges?: NavBadges }) {
   const pathname = usePathname();
   const groups = visibleNavGroups(roles, isOperative);
 
@@ -48,6 +48,11 @@ export function Sidebar({ roles, isOperative = false }: { roles: Role[]; isOpera
                   >
                     <Icon className="h-4 w-4" aria-hidden />
                     {label}
+                    {badges?.[href] ? (
+                      <span className="ml-auto min-w-[1.25rem] rounded-full bg-brand-plum-bright px-1.5 text-center text-[11px] font-semibold leading-5 text-white" aria-label={`${badges[href]} due`}>
+                        {badges[href]}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}

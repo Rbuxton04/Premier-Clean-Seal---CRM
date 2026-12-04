@@ -119,6 +119,26 @@ export function shiftByWorkingDays(d: IsoDate, n: number, pattern: WorkingPatter
   return cur;
 }
 
+/**
+ * Phase 4A -- "+N working days" for follow-ups and quote chasers: steps
+ * forward (or back, n < 0) counting only working days, never counting the
+ * start date itself. Unlike shiftByWorkingDays the start is NOT snapped
+ * first, so Saturday + 1 = Monday and Friday + 3 = Wednesday. n = 0 returns
+ * the date unchanged.
+ */
+export function addWorkingDays(d: IsoDate, n: number, pattern: WorkingPattern): IsoDate {
+  if (n === 0) return d;
+  if (pattern.workingWeekdays.length === 0) return addDays(d, n);
+  const step = n > 0 ? 1 : -1;
+  let remaining = Math.abs(n);
+  let cur = d;
+  for (let guard = 0; remaining > 0 && guard < 7320; guard++) {
+    cur = addDays(cur, step);
+    if (isWorkingDay(cur, pattern)) remaining--;
+  }
+  return cur;
+}
+
 /** Working days between two dates (signed): how far a whole job moves when its first day moves from `from` to `to`. */
 export function workingDaysBetween(from: IsoDate, to: IsoDate, pattern: WorkingPattern): number {
   if (from === to) return 0;

@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { getCurrentUser } from "@/lib/auth";
 import { getSectorCookieValue } from "@/lib/sector-filter";
+import { countMyDueFollowUps } from "@/services/follow-up.service";
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   const devMode = !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -27,11 +28,16 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     }
   }
 
+  // Phase 4A, section 1 -- the Follow-ups nav badge (own overdue + due today).
+  // Never breaks the shell: a failed count just shows no badge.
+  const dueFollowUps = user ? await countMyDueFollowUps(user.id).catch(() => 0) : 0;
+  const badges = dueFollowUps > 0 ? { "/follow-ups": dueFollowUps } : undefined;
+
   return (
     <div className="flex min-h-screen">
-      <Sidebar roles={roles} isOperative={user?.isOperative ?? false} />
+      <Sidebar roles={roles} isOperative={user?.isOperative ?? false} badges={badges} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar devMode={devMode} roles={roles} sectorFilter={sectorFilter} isOperative={user?.isOperative ?? false} />
+        <Topbar devMode={devMode} roles={roles} sectorFilter={sectorFilter} isOperative={user?.isOperative ?? false} badges={badges} />
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>

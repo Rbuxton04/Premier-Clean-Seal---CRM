@@ -17,6 +17,7 @@ import { QuotePreview } from "../quote-preview";
 import { QuoteActions } from "./quote-actions";
 import { DeleteQuoteButton } from "../delete-quote-button";
 import { getCurrentUser } from "@/lib/auth";
+import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 import { hasRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +68,8 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
           />
         </CardContent>
       </Card>
+
+      <RecordFollowUps refs={{ quoteId: quote.id }} defaultTitle={`Call ${quote.customer.name} about quote ${quote.quoteNumber}`} />
 
       {quote.status === "DRAFT" ? (
         <EditableQuote quoteId={quote.id} />

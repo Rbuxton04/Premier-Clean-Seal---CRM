@@ -10,8 +10,9 @@ import { AccountMenu } from "@/components/shell/account-menu";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { SectorSwitch } from "@/components/shell/sector-switch";
 import type { SectorCookieValue } from "@/lib/sector";
+import type { NavBadges } from "@/components/shell/nav-items";
 
-export function Topbar({ devMode, roles, sectorFilter, isOperative = false }: { devMode: boolean; roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean }) {
+export function Topbar({ devMode, roles, sectorFilter, isOperative = false, badges }: { devMode: boolean; roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean; badges?: NavBadges }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
 
@@ -26,7 +27,7 @@ export function Topbar({ devMode, roles, sectorFilter, isOperative = false }: { 
 
   return (
     <header className="flex h-14 items-center gap-2 border-b bg-card px-4 sm:gap-4 sm:px-6">
-      <MobileNav roles={roles} sectorFilter={sectorFilter} isOperative={isOperative} />
+      <MobileNav roles={roles} sectorFilter={sectorFilter} isOperative={isOperative} badges={badges} />
       <form
         className="relative min-w-0 flex-1 max-w-md"
         onSubmit={(e) => {

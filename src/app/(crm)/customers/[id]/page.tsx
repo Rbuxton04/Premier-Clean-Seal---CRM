@@ -29,6 +29,7 @@ import { DeleteCustomerButton } from "../delete-customer-button";
 import { isXeroLinked } from "@/services/xero-connection.service";
 import { xeroContactUrl } from "@/lib/xero/config";
 import { XeroContactPanel } from "./xero-contact-panel";
+import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 
 export const dynamic = "force-dynamic";
 
@@ -98,6 +99,8 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
           xeroContactUrl={customer.xeroContactId ? xeroContactUrl(customer.xeroContactId) : null}
         />
       )}
+
+      <RecordFollowUps refs={{ customerId: customer.id }} defaultTitle={`Call ${customer.name}`} />
 
       <Card>
         <CardContent className="pt-5">

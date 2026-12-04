@@ -3,7 +3,7 @@
 // absences; working-day runs and shifts; GOV.UK bank holiday parsing.
 // Run with: node --experimental-strip-types scripts/check-crew-capacity.mjs
 import {
-  availableOperativeDays, workingDaysFrom, shiftByWorkingDays, workingDaysBetween, isWorkingDay,
+  availableOperativeDays, workingDaysFrom, addWorkingDays, shiftByWorkingDays, workingDaysBetween, isWorkingDay,
   nonWorkingReason, isoWeekday, parseGovUkBankHolidays,
 } from "../src/lib/crew-capacity.ts";
 
@@ -76,6 +76,16 @@ check("workingDaysBetween backwards = -3", workingDaysBetween("2026-12-15", "202
 check("nonWorkingReason: bank holiday named", nonWorkingReason("2026-12-25", pattern, "Christmas Day") === "Bank holiday (Christmas Day)", nonWorkingReason("2026-12-25", pattern, "Christmas Day"));
 check("nonWorkingReason: weekend", nonWorkingReason("2026-12-12", pattern) === "Not a working day", nonWorkingReason("2026-12-12", pattern));
 check("nonWorkingReason: working day -> null", nonWorkingReason("2026-12-14", pattern) === null, "");
+
+// Phase 4A -- addWorkingDays (follow-up snooze and quote chasers).
+check("addWorkingDays Fri 11 + 3 = Wed 16 (across the weekend)", addWorkingDays("2026-12-11", 3, pattern) === "2026-12-16", addWorkingDays("2026-12-11", 3, pattern));
+check("addWorkingDays Mon 7 + 3 = Thu 10", addWorkingDays("2026-12-07", 3, pattern) === "2026-12-10", addWorkingDays("2026-12-07", 3, pattern));
+check("addWorkingDays Sat 12 + 1 = Mon 14 (start not counted)", addWorkingDays("2026-12-12", 1, pattern) === "2026-12-14", addWorkingDays("2026-12-12", 1, pattern));
+check("addWorkingDays Wed 23 + 3 skips Christmas, the weekend and Boxing Day = Wed 30", addWorkingDays("2026-12-23", 3, pattern) === "2026-12-30", addWorkingDays("2026-12-23", 3, pattern));
+check("addWorkingDays Thu 24 + 1 = Tue 29 (bank holidays)", addWorkingDays("2026-12-24", 1, pattern) === "2026-12-29", addWorkingDays("2026-12-24", 1, pattern));
+check("addWorkingDays bank holidays off: Thu 24 + 1 = Fri 25", addWorkingDays("2026-12-24", 1, { ...pattern, countBankHolidays: false }) === "2026-12-25", "");
+check("addWorkingDays + 0 = unchanged (even on a Saturday)", addWorkingDays("2026-12-12", 0, pattern) === "2026-12-12", "");
+check("addWorkingDays Wed 16 - 3 = Fri 11", addWorkingDays("2026-12-16", -3, pattern) === "2026-12-11", addWorkingDays("2026-12-16", -3, pattern));
 
 // GOV.UK parsing
 {

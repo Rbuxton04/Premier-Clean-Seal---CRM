@@ -27,7 +27,10 @@ export type Resource =
   | "audit"
   | "gdpr"
   | "backups"
-  | "finance";
+  | "finance"
+  // Phase 4A -- the shared follow-up list, and referral partners.
+  | "followUps"
+  | "partners";
 
 /**
  * Sensible defaults baked into code, per the M12 brief — ADMIN always has
@@ -63,6 +66,8 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     search: ["read"],
     portal: ["read", "create", "update"],
     finance: ["read"],
+    followUps: ["read", "create", "update", "delete"],
+    partners: ["read", "create", "update", "delete"],
   },
   ESTIMATOR: {
     customers: ["read", "create", "update"],
@@ -83,6 +88,8 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     gallery: ["read", "create"],
     documents: ["read"],
     search: ["read"],
+    followUps: ["read", "create", "update"],
+    partners: ["read"],
   },
   SALES: {
     customers: ["read", "create", "update"],
@@ -92,6 +99,8 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     marketing: ["read", "create", "update"],
     search: ["read"],
     portal: ["read", "create"],
+    followUps: ["read", "create", "update"],
+    partners: ["read", "create", "update"],
   },
   TECHNICIAN: {
     jobs: ["read", "update"], // scoped to assigned jobs only — enforced in job.service/page, not here
@@ -104,6 +113,9 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     certifications: ["read"],
     gallery: ["read", "create"],
     documents: ["read"],
+    // Their OWN follow-ups only (e.g. a partner thank-you on a job they
+    // led) -- enforced in follow-ups/actions.ts and the page, not here.
+    followUps: ["read", "update"],
   },
   READONLY: {
     customers: ["read"],
@@ -122,6 +134,8 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     insights: ["read"],
     search: ["read"],
     portal: ["read"],
+    followUps: ["read"],
+    partners: ["read"],
   },
   // Read-only and finance-scoped: no entry for any other resource, so
   // every other can() check (customers, jobs, quotes, marketing, staff,
@@ -203,4 +217,13 @@ export async function requireAdmin(): Promise<CurrentUser> {
 export async function canViewFinance(roles: Role[] | null | undefined): Promise<boolean> {
   if (!roles || roles.length === 0) return false;
   return can(roles, "finance", "read");
+}
+
+/**
+ * Phase 4A -- whether a user sees and manages EVERYONE's follow-ups, not
+ * just their own. Technician-only users (and anyone without a desk role)
+ * only ever see the follow-ups assigned to them.
+ */
+export function seesAllFollowUps(user: CurrentUser | null | undefined): boolean {
+  return hasAnyRole(user, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES", "READONLY"]);
 }

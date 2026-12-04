@@ -24,6 +24,7 @@ async function snapshotAllTables() {
     takeoffNotes, takeoffMaterialDefaults, sectorDefaults, invoicePayments, invoiceLineItems, invoiceReminders,
     xeroConnections, xeroSettings, xeroSyncLogs,
     staffAbsences, jobBookings, jobLabour,
+    followUps,
     customerTagRows,
     // BankHolidayCache (Phase 3) is left out for the same reason as
     // WeatherCache below -- a re-fetchable copy of GOV.UK's list.
@@ -93,6 +94,7 @@ async function snapshotAllTables() {
     db.staffAbsence.findMany(),
     db.jobBooking.findMany(),
     db.jobLabour.findMany(),
+    db.followUp.findMany(),
     // The Customer<->Tag link is an implicit many-to-many join table (see
     // the @relation("CustomerTags") on Customer.tags / Tag.customers in
     // schema.prisma) -- Prisma has no findMany() for it directly, so it's
@@ -113,6 +115,7 @@ async function snapshotAllTables() {
     takeoffNotes, takeoffMaterialDefaults, sectorDefaults, invoicePayments, invoiceLineItems, invoiceReminders,
     xeroConnections, xeroSettings, xeroSyncLogs,
     staffAbsences, jobBookings, jobLabour,
+    followUps,
     customerTags,
   };
 }

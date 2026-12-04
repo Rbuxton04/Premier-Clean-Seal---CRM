@@ -76,6 +76,8 @@ backup you can trust.
    derived from),
    `jobLabour` (Phase 3, section 3 -- who actually worked on a job, on
    which day, for how many hours, including soft-deleted rows),
+   `followUps` (Phase 4A, section 1 -- the shared follow-up / to-do list,
+   open, done and soft-deleted),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -94,6 +96,9 @@ backup you can trust.
    after both. `jobBookings` references `organisations`, `jobs` and
    (optionally) `users` -- restore it after all three. `jobLabour`
    references `organisations`, `jobs` and `users` -- same.
+   `followUps` references `organisations` and, optionally, `customers`,
+   `enquiries`, `quotes`, `jobs` and `users` (assignee) -- restore it after
+   all of those.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real

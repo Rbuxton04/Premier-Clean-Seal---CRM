@@ -32,6 +32,9 @@ import { CrewCard } from "./crew-card";
 import { getCrewMetrics } from "@/services/crew-metrics.service";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { can, hasAnyRole } from "@/lib/permissions";
+import { getSnoozeOptions, listAssignees, listDueToday } from "@/services/follow-up.service";
+import { FollowUpsCard } from "./follow-ups-card";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +110,7 @@ async function loadKpis(sector?: Sector): Promise<{ kpis: Kpi[]; dbOnline: boole
         { label: "Quotes awaiting approval", value: String(quotesAwaiting) },
         { label: "Active jobs", value: String(activeJobs) },
         { label: "Completed jobs", value: String(completedJobs) },
-        { label: "Customers due follow-up", value: String(followUpsDue) },
+        { label: "Service reminders due", value: String(followUpsDue) },
         { label: "Revenue this month", value: formatGBP(Number(revenueMonth._sum.amount ?? 0)) },
         { label: "Revenue this year", value: formatGBP(Number(revenueYear._sum.amount ?? 0)) },
         { label: "Average job value", value: formatGBP(Number(avgJob._avg.price ?? 0)) },
@@ -119,7 +122,7 @@ async function loadKpis(sector?: Sector): Promise<{ kpis: Kpi[]; dbOnline: boole
       dbOnline: false,
       kpis: [
         "Jobs today", "Jobs this week", "New enquiries", "Quotes awaiting approval",
-        "Active jobs", "Completed jobs", "Customers due follow-up",
+        "Active jobs", "Completed jobs", "Service reminders due",
         "Revenue this month", "Revenue this year", "Average job value",
       ].map((label) => ({ label, value: "—" })),
     };
@@ -141,6 +144,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
 
   const splitPreset = SECTOR_SPLIT_PRESETS.find((p) => p === searchParams.splitPeriod) ?? "month";
   const sectorSplit = dbOnline ? await getSectorSplitReport(splitPreset).catch(() => null) : null;
+  // Phase 4A, section 1 -- Today's follow-ups (overdue + today, mine first).
+  const followUps =
+    dbOnline && me && (await can(me.roles, "followUps", "read"))
+      ? await Promise.all([listDueToday(me.id), getSnoozeOptions(), listAssignees()]).catch((err) => { console.error("Follow-ups card failed:", err); return null; })
+      : null;
   const crewMetrics = dbOnline
     ? await getCrewMetrics(sectorFilter ?? undefined).catch((err) => { console.error("Crew metrics failed:", err); return null; })
     : null;
@@ -161,6 +169,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       </div>
 
       {dbOnline && <AlertsPanel alerts={alerts} />}
+
+      {followUps && (
+        <FollowUpsCard
+          data={followUps[0]}
+          snoozeOptions={followUps[1]}
+          assignees={followUps[2]}
+          meId={me?.id ?? null}
+          canEditAll={hasAnyRole(me, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES"])}
+        />
+      )}
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {kpis.map((k) => (
