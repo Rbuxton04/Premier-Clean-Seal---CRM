@@ -38,6 +38,10 @@ export default async function SettingsPage() {
               <p className="font-medium">Quote follow-ups →</p>
               <p className="text-sm text-muted-foreground">Call reminders and optional customer emails when a sent quote hasn&apos;t had a reply.</p>
             </a>
+            <a href="/settings/reviews" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
+              <p className="font-medium">Reviews →</p>
+              <p className="text-sm text-muted-foreground">Ask customers for a Google review after a completed job: your link, timing and wording.</p>
+            </a>
             <a href="/settings/invoicing" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
               <p className="font-medium">Invoicing →</p>
               <p className="text-sm text-muted-foreground">Day rate, business &amp; CIS details, bank details, and overdue reminders.</p>

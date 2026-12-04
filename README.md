@@ -207,7 +207,8 @@ The live setup is two Render services; `render.yaml` declares no database:
   chasers are a no-op until a sector's chasers are switched on in Settings;
   quote follow-ups add internal call reminders for unanswered quotes and
   only email customers once those steps are switched on in Settings ->
-  Quote follow-ups),
+  Quote follow-ups) and review-requests (nothing until a review link is
+  saved and a sector is switched on in Settings -> Reviews),
   plus the weekly insights endpoint on Mondays (`scripts/run-crons.mjs`).
 
 **The database is Supabase Postgres, not a Render database.** `render.yaml`

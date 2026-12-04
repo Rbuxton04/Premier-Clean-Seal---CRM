@@ -25,6 +25,9 @@ export type SectorDefaultsRecord = {
   chaserSteps: ChaserStep[] | null;
   /** Phase 4A, section 4 -- always three steps (defaults fill anything missing). */
   quoteFollowUpSteps: QuoteFollowUpStep[];
+  /** Phase 4A, section 5 -- off by default; EnabledAt = when last switched on. */
+  reviewRequestsEnabled: boolean;
+  reviewRequestsEnabledAt: Date | null;
 };
 
 function toRecord(row: {
@@ -38,6 +41,8 @@ function toRecord(row: {
   chasersEnabled: boolean;
   chaserSteps: Prisma.JsonValue;
   quoteFollowUpSteps: Prisma.JsonValue;
+  reviewRequestsEnabled: boolean;
+  reviewRequestsEnabledAt: Date | null;
 }): SectorDefaultsRecord {
   return {
     sector: row.sector,
@@ -50,6 +55,8 @@ function toRecord(row: {
     chasersEnabled: row.chasersEnabled,
     chaserSteps: Array.isArray(row.chaserSteps) ? (row.chaserSteps as unknown as ChaserStep[]) : null,
     quoteFollowUpSteps: normaliseQuoteFollowUpSteps(row.quoteFollowUpSteps),
+    reviewRequestsEnabled: row.reviewRequestsEnabled,
+    reviewRequestsEnabledAt: row.reviewRequestsEnabledAt,
   };
 }
 
@@ -59,6 +66,7 @@ function fallbackRecord(sector: Sector): SectorDefaultsRecord {
     sector, quoteTerms: null, depositPercent: null, invoiceDueDays: 14, warrantyMonths: null, reminderMonths: null,
     marketingRemindersEnabled: true, chasersEnabled: false, chaserSteps: null,
     quoteFollowUpSteps: normaliseQuoteFollowUpSteps(null),
+    reviewRequestsEnabled: false, reviewRequestsEnabledAt: null,
   };
 }
 

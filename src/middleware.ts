@@ -12,6 +12,8 @@ const isPublicRoute = createRouteMatcher([
   "/invoice/(.*)",
   "/unsubscribe/(.*)",
   "/book/(.*)",
+  // Phase 4A, section 5 -- review request links (record the click, redirect to the review site).
+  "/r/(.*)",
   "/api/public/(.*)",
   "/api/webhooks/(.*)",
   "/api/cron/(.*)",

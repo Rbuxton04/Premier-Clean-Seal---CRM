@@ -592,7 +592,8 @@ export async function handleInboundSms(fromPhone: string, body: string): Promise
   await db.communicationLog.create({ data: { customerId: customer.id, direction: "INBOUND", channel: "SMS", body } });
 
   if (SMS_STOP_KEYWORDS.includes(text)) {
-    await db.customer.update({ where: { id: customer.id }, data: { marketingSms: false } });
+    // Phase 4A, section 5 -- smsStoppedAt also stops automatic review-request texts.
+    await db.customer.update({ where: { id: customer.id }, data: { marketingSms: false, smsStoppedAt: new Date() } });
     await db.marketingReminder.updateMany({
       where: { customerId: customer.id, status: { in: [...ACTIVE_REMINDER_STATUSES] } },
       data: { status: "UNSUBSCRIBED" },
@@ -601,7 +602,7 @@ export async function handleInboundSms(fromPhone: string, body: string): Promise
   }
 
   if (SMS_START_KEYWORDS.includes(text)) {
-    await db.customer.update({ where: { id: customer.id }, data: { marketingSms: true, consentAt: new Date() } });
+    await db.customer.update({ where: { id: customer.id }, data: { marketingSms: true, consentAt: new Date(), smsStoppedAt: null } });
     return { handled: true };
   }
 

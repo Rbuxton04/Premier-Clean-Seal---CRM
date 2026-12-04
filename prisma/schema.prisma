@@ -127,6 +127,17 @@ model Organisation {
   // ran), so switching the feature on never floods reminders for old
   // quotes. "Send follow-up now" works on any quote.
   quoteFollowUpsFrom DateTime @default(now())
+
+  // Phase 4A, section 5 -- Google review requests (Settings -> Reviews).
+  // Switched on per sector on SectorDefaults; the wording lives here. A null
+  // template means "use the built-in default" (src/lib/review-math.ts).
+  reviewLink            String?
+  reviewDelayDays       Int             @default(1)
+  reviewEmailSubject    String?
+  reviewEmailBody       String?
+  reviewSmsBody         String?
+  reviewReminderEnabled Boolean         @default(false)
+  reviewRequests        ReviewRequest[]
 }
 
 enum Role {
@@ -242,6 +253,12 @@ model SectorDefaults {
   // call reminder for whoever sent it) on, the two customer emails off.
   quoteFollowUpSteps Json?
 
+  // Phase 4A, section 5 -- review requests, off by default. EnabledAt is
+  // when it was last switched on: only jobs completed after that get a
+  // request, so switching it on never emails every past customer at once.
+  reviewRequestsEnabled   Boolean   @default(false)
+  reviewRequestsEnabledAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -253,24 +270,28 @@ model SectorDefaults {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id                     String       @id @default(cuid())
+  id                     String          @id @default(cuid())
   organisationId         String
-  organisation           Organisation @relation(fields: [organisationId], references: [id])
+  organisation           Organisation    @relation(fields: [organisationId], references: [id])
   name                   String
   company                String?
   phone                  String?
   email                  String?
   notes                  String?
-  marketingEmail         Boolean      @default(false)
-  marketingSms           Boolean      @default(false)
+  marketingEmail         Boolean         @default(false)
+  marketingSms           Boolean         @default(false)
   // Phase 4A, section 4 -- set when the customer clicks unsubscribe (or
   // marks an email as spam), cleared if they re-subscribe. Automatic quote
   // follow-up emails and review requests are never sent while it is set.
   // (marketingEmail alone can't mean this: it defaults to false for every
   // customer who simply never opted in to marketing.)
   unsubscribedAt         DateTime?
+  // Phase 4A, section 5 -- set when the customer texts STOP (cleared on
+  // START). No automatic SMS (review requests) is sent while it is set.
+  smsStoppedAt           DateTime?
+  reviewRequests         ReviewRequest[]
   consentAt              DateTime?
-  totalSpend             Decimal      @default(0) @db.Decimal(12, 2)
+  totalSpend             Decimal         @default(0) @db.Decimal(12, 2)
   // The DEFAULT for new records on this customer only -- a customer can
   // have both kinds of work (e.g. a landlord who also manages a commercial
   // block), so each Enquiry/Quote/Job/Invoice carries its own sector too
@@ -280,11 +301,11 @@ model Customer {
   // we invoice them." Shown and editable for commercial customers; drives
   // the required-PO warnings on the public quote approval page, the job
   // page, and before sending an invoice.
-  poRequired             Boolean      @default(false)
+  poRequired             Boolean         @default(false)
   // Phase 2A, section 4 -- "This customer deducts CIS from payments to
   // us." Shown and editable for commercial customers only (CIS doesn't
   // apply to domestic work). Drives Invoice.cisApplies at creation.
-  cisContractor          Boolean      @default(false)
+  cisContractor          Boolean         @default(false)
   // Phase 2A, section 5 -- payment terms. paymentTermsDays null means
   // "use the sector default" (SectorDefaults.invoiceDueDays); set,
   // overrides it. paymentTermsEndOfMonth changes what the days count
@@ -293,8 +314,8 @@ model Customer {
   // doNotChase excludes this customer from every chaser step, regardless
   // of the sector's own chasersEnabled setting.
   paymentTermsDays       Int?
-  paymentTermsEndOfMonth Boolean      @default(false)
-  doNotChase             Boolean      @default(false)
+  paymentTermsEndOfMonth Boolean         @default(false)
+  doNotChase             Boolean         @default(false)
   // Phase 2B, section 3 -- the Xero contact this customer's invoices go
   // to. Set by an exact match (single email/name hit), the user picking
   // one, or "Create new in Xero" -- never by silently creating a
@@ -549,6 +570,36 @@ enum QuoteLostReason {
   OTHER
 }
 
+enum ReviewChannel {
+  EMAIL
+  SMS
+  BOTH
+}
+
+// Phase 4A, section 5 -- one Google review request per job (jobId unique),
+// sent by the daily cron or "Send review request now". The link in the
+// message is /r/<token>, which records clickedAt and redirects straight to
+// the owner's review link -- no rating question first (no review gating).
+model ReviewRequest {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id])
+  jobId          String        @unique
+  job            Job           @relation(fields: [jobId], references: [id])
+  customerId     String
+  customer       Customer      @relation(fields: [customerId], references: [id])
+  channel        ReviewChannel
+  token          String        @unique
+  sentAt         DateTime      @default(now())
+  clickedAt      DateTime?
+  reminderSentAt DateTime?
+  // null = the daily cron; else the user who pressed "Send review request now".
+  sentById       String?
+
+  @@index([customerId, sentAt])
+  @@index([organisationId, sentAt])
+}
+
 enum QuoteFollowUpKind {
   CALL
   EMAIL
@@ -776,18 +827,19 @@ model Job {
   satisfactionRating Int?
   aiReport           Json?
 
-  materials   MaterialUsage[]
-  files       MediaFile[]
-  warranty    Warranty?
-  invoice     Invoice?
-  reminders   MarketingReminder[]
-  healthScore JobHealthScore?
-  timeline    TimelineEvent[]
-  roomVisits  RoomVisit[]
-  takeoffs    Takeoff[]
-  bookings    JobBooking[]
-  labour      JobLabour[]
-  followUps   FollowUp[]
+  materials     MaterialUsage[]
+  files         MediaFile[]
+  warranty      Warranty?
+  invoice       Invoice?
+  reminders     MarketingReminder[]
+  healthScore   JobHealthScore?
+  timeline      TimelineEvent[]
+  roomVisits    RoomVisit[]
+  takeoffs      Takeoff[]
+  bookings      JobBooking[]
+  labour        JobLabour[]
+  followUps     FollowUp[]
+  reviewRequest ReviewRequest?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

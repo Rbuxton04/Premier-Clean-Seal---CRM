@@ -20,6 +20,7 @@ import { JobFieldsForm } from "./job-fields-form";
 import { DeleteJobButton } from "../delete-job-button";
 import { getCurrentUser } from "@/lib/auth";
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
+import { ReviewRequestCard } from "./review-request-card";
 import { canViewFinancials, hasRole, hasAnyRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -235,6 +236,8 @@ export default async function JobDetailPage({ params }: { params: { id: string }
           </Card>
 
           <RecordFollowUps refs={{ jobId: job.id }} defaultTitle={`Call ${job.customer.name} about job ${job.jobNumber}`} />
+
+          {isCompleted && !isTechnicianOnly && <ReviewRequestCard jobId={job.id} canSend={hasAnyRole(user, ["ADMIN", "OFFICE"])} />}
 
           {job.quote && (
             <Card>

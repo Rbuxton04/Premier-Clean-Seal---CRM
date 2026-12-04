@@ -10,7 +10,9 @@
 // sector's chasersEnabled is switched on in Settings), then quote
 // follow-ups (Phase 4A, section 4 -- call reminders for unanswered quotes,
 // plus customer emails only once switched on in Settings; also runs the
-// gone-quiet referral partner check), every day. The Xero
+// gone-quiet referral partner check), then Google review requests (Phase
+// 4A, section 5 -- nothing until a review link is saved and a sector is
+// switched on in Settings -> Reviews), every day. The Xero
 // sync deliberately runs before the chasers so payments recorded in Xero
 // yesterday stop today's chasers; if it fails, the chasers skip every
 // Xero-linked invoice rather than chase on stale data. Insights runs only
@@ -71,6 +73,7 @@ async function main() {
   results.push(await run("/api/cron/xero-sync")); // must stay before invoice-chasers
   results.push(await run("/api/cron/invoice-chasers"));
   results.push(await run("/api/cron/quote-follow-ups"));
+  results.push(await run("/api/cron/review-requests"));
 
   const isMonday = new Date().getUTCDay() === 1;
   if (isMonday) {

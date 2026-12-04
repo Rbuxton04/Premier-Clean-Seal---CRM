@@ -139,18 +139,20 @@ export async function computeReadiness(): Promise<ReadinessItem[]> {
   // Informational: everything here is off until the owner turns it on.
   const sd = await getAllSectorDefaults();
   const on: string[] = [];
+  const reviews = await db.organisation.findUnique({ where: { id: ORG_ID }, select: { reviewLink: true } });
   for (const sector of ["DOMESTIC", "COMMERCIAL"] as const) {
     const label = sector === "DOMESTIC" ? "domestic" : "commercial";
     if (sd[sector].chasersEnabled) on.push(`overdue invoice reminders (${label})`);
     const emails = sd[sector].quoteFollowUpSteps.filter((st) => st.kind === "EMAIL" && st.enabled).length;
     if (emails) on.push(`${emails} quote follow-up email${emails === 1 ? "" : "s"} (${label})`);
+    if (sd[sector].reviewRequestsEnabled && reviews?.reviewLink) on.push(`Google review requests (${label})`);
   }
   items.push({
     id: "auto-emails",
     label: "Automatic customer emails",
     status: on.length && !isResendConfigured() ? "amber" : "green",
     detail: on.length
-      ? `Switched on: ${on.join(", ")}. Sent by the daily cron (invoice-chasers, then quote-follow-ups).`
+      ? `Switched on: ${on.join(", ")}. Sent by the daily cron (invoice-chasers, quote-follow-ups, then review-requests).`
       : "None switched on -- no customer is emailed automatically. Unanswered quotes still get an internal call reminder (Settings -> Quote follow-ups).",
     howToFix: on.length && !isResendConfigured() ? "Set RESEND_API_KEY (and verify the sending domain's DNS records in Resend) so these can send." : undefined,
   });

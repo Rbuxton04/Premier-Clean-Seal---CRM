@@ -86,6 +86,8 @@ backup you can trust.
    partner: calls, visits, thank-yous),
    `quoteFollowUpLogs` (Phase 4A, section 4 -- which quote follow-up
    steps have run for each quote, when, and any error),
+   `reviewRequests` (Phase 4A, section 5 -- one Google review request per
+   job: channel, when sent, clicked and reminded, and its link token),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -114,6 +116,8 @@ backup you can trust.
    and update them afterwards). `partnerActivities` references
    `referralPartners` and `users` -- restore it after both.
    `quoteFollowUpLogs` references `quotes` -- restore it after that.
+   `reviewRequests` references `organisations`, `jobs` and `customers` --
+   restore it after all three.
    `followUps` references `organisations` and, optionally, `customers`,
    `enquiries`, `quotes`, `jobs`, `referralPartners` and `users`
    (assignee) -- restore it after all of those.
