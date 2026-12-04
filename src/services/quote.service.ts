@@ -69,15 +69,15 @@ export type QuoteDetail = {
   expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  customer: { id: string; name: string; company: string | null; email: string | null; phone: string | null; poRequired: boolean };
-  enquiry: { id: string; addressText: string; postcode: string } | null;
+  customer: { id: string; name: string; company: string | null; email: string | null; phone: string | null; poRequired: boolean; leadSource: { id: string; name: string } | null };
+  enquiry: { id: string; addressText: string; postcode: string; leadSource: { id: string; name: string } | null; referralPartner: { id: string; name: string } | null; referrerName: string | null } | null;
   lineItems: QuoteLineItemDetail[];
   job: { id: string } | null;
 };
 
 const detailInclude = {
-  customer: { select: { id: true, name: true, company: true, email: true, phone: true, poRequired: true } },
-  enquiry: { select: { id: true, addressText: true, postcode: true } },
+  customer: { select: { id: true, name: true, company: true, email: true, phone: true, poRequired: true, leadSource: { select: { id: true, name: true } } } },
+  enquiry: { select: { id: true, addressText: true, postcode: true, referrerName: true, leadSource: { select: { id: true, name: true } }, referralPartner: { select: { id: true, name: true } } } },
   lineItems: { orderBy: { sortOrder: "asc" as const } },
   job: { select: { id: true } },
 };

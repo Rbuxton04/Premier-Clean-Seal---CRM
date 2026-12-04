@@ -115,6 +115,13 @@ model Organisation {
   jobBookings             JobBooking[]
   jobLabour               JobLabour[]
   followUps               FollowUp[]
+  leadSources             LeadSource[]
+  referralPartners        ReferralPartner[]
+  partnerActivities       PartnerActivity[]
+
+  // Phase 4A, section 3 -- Settings -> Lead sources: an ACTIVE partner with
+  // no referral for this many days gets one "catch up" follow-up.
+  partnerQuietDays Int @default(90)
 }
 
 enum Role {
@@ -294,6 +301,13 @@ model Customer {
   takeoffs        Takeoff[]
   followUps       FollowUp[]
 
+  // Phase 4A, section 2 -- first-touch lead source: set from the customer's
+  // first enquiry with a source, when still null. Never back-filled.
+  leadSourceId      String?
+  leadSource        LeadSource?       @relation(fields: [leadSourceId], references: [id])
+  referredEnquiries Enquiry[]         @relation("EnquiryReferredByCustomer")
+  referralPartners  ReferralPartner[] @relation("ReferralPartnerCustomer")
+
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
@@ -459,9 +473,26 @@ model Enquiry {
   quotes     Quote[]
   followUps  FollowUp[]
 
+  // Phase 4A, sections 2-3 -- where the enquiry came from. All nullable and
+  // never back-filled: an enquiry from before this shows "Unknown source"
+  // until someone sets it. referralPartnerId is only meaningful with a
+  // REFERRAL_PARTNER source, referredByCustomerId with CUSTOMER_REFERRAL.
+  // referrerName is the free-text tradesperson's name from the public form
+  // ("Recommended by a tradesperson"), kept for the owner to link to a
+  // partner by hand -- the app never matches it to a partner itself.
+  leadSourceId         String?
+  leadSource           LeadSource?      @relation(fields: [leadSourceId], references: [id])
+  referralPartnerId    String?
+  referralPartner      ReferralPartner? @relation(fields: [referralPartnerId], references: [id])
+  referredByCustomerId String?
+  referredByCustomer   Customer?        @relation("EnquiryReferredByCustomer", fields: [referredByCustomerId], references: [id])
+  referrerName         String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([organisationId, leadSourceId])
+  @@index([referralPartnerId])
   @@index([organisationId, stage, kanbanOrder])
   @@index([organisationId, sector])
 }
@@ -1995,33 +2026,36 @@ enum FollowUpSource {
 // keeps the ORIGINAL due date in snoozedFrom (set once, on the first
 // snooze). Soft-deleted only.
 model FollowUp {
-  id             String         @id @default(cuid())
-  organisationId String
-  organisation   Organisation   @relation(fields: [organisationId], references: [id])
-  dueDate        DateTime       @db.Date
-  kind           FollowUpKind   @default(CALL)
-  title          String
-  note           String?
-  customerId     String?
-  customer       Customer?      @relation(fields: [customerId], references: [id])
-  enquiryId      String?
-  enquiry        Enquiry?       @relation(fields: [enquiryId], references: [id])
-  quoteId        String?
-  quote          Quote?         @relation(fields: [quoteId], references: [id])
-  jobId          String?
-  job            Job?           @relation(fields: [jobId], references: [id])
-  assignedToId   String?
-  assignedTo     User?          @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
-  source         FollowUpSource @default(MANUAL)
-  completedAt    DateTime?
+  id                String           @id @default(cuid())
+  organisationId    String
+  organisation      Organisation     @relation(fields: [organisationId], references: [id])
+  dueDate           DateTime         @db.Date
+  kind              FollowUpKind     @default(CALL)
+  title             String
+  note              String?
+  customerId        String?
+  customer          Customer?        @relation(fields: [customerId], references: [id])
+  enquiryId         String?
+  enquiry           Enquiry?         @relation(fields: [enquiryId], references: [id])
+  quoteId           String?
+  quote             Quote?           @relation(fields: [quoteId], references: [id])
+  jobId             String?
+  job               Job?             @relation(fields: [jobId], references: [id])
+  // Phase 4A, section 3.
+  referralPartnerId String?
+  referralPartner   ReferralPartner? @relation(fields: [referralPartnerId], references: [id])
+  assignedToId      String?
+  assignedTo        User?            @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
+  source            FollowUpSource   @default(MANUAL)
+  completedAt       DateTime?
   // Plain scalars (no relation) -- same convention as Job.deletedById.
-  completedById  String?
-  outcome        String?
-  snoozedFrom    DateTime?      @db.Date
-  createdById    String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  deletedAt      DateTime?
+  completedById     String?
+  outcome           String?
+  snoozedFrom       DateTime?        @db.Date
+  createdById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  deletedAt         DateTime?
 
   @@index([organisationId, completedAt, dueDate])
   @@index([assignedToId, dueDate])
@@ -2029,4 +2063,115 @@ model FollowUp {
   @@index([enquiryId])
   @@index([quoteId])
   @@index([jobId])
+  @@index([referralPartnerId])
+}
+
+// ---------------------------------------------------------------------------
+// Lead sources and referral partners (Phase 4A, sections 2-3)
+// ---------------------------------------------------------------------------
+
+// What a lead source IS -- drives reports and logic (a REFERRAL_PARTNER
+// source asks for a partner, CUSTOMER_REFERRAL for a customer). The owner
+// renames/adds/reorders sources freely; the kind is what counts.
+enum LeadSourceKind {
+  REFERRAL_PARTNER
+  CUSTOMER_REFERRAL
+  REPEAT
+  WEBSITE
+  GOOGLE
+  SOCIAL
+  OUTREACH
+  TENDER
+  OTHER
+}
+
+// One row per source the owner offers in the Source picker. Seeded once per
+// organisation by the migration (one per kind, plain names). Never deleted,
+// only deactivated, so old enquiries keep their source.
+model LeadSource {
+  id             String         @id @default(cuid())
+  organisationId String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id])
+  name           String
+  kind           LeadSourceKind
+  active         Boolean        @default(true)
+  sortOrder      Int            @default(0)
+  enquiries      Enquiry[]
+  customers      Customer[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([organisationId, sortOrder])
+}
+
+enum PartnerTrade {
+  PLUMBER
+  TILER
+  BATHROOM_FITTER
+  KITCHEN_FITTER
+  FLOORING
+  BUILDER
+  LETTING_AGENT
+  PROPERTY_MANAGER
+  OTHER
+}
+
+enum PartnerStatus {
+  ACTIVE
+  PROSPECT
+  INACTIVE
+}
+
+// A tradesperson or agent who refers work. customerId links them when they
+// are also a customer. Soft-deleted only (their referred enquiries keep
+// pointing at them). Thank-you and gone-quiet prompts are FollowUps with
+// source PARTNER -- never automatic gifts or messages.
+model ReferralPartner {
+  id             String            @id @default(cuid())
+  organisationId String
+  organisation   Organisation      @relation(fields: [organisationId], references: [id])
+  name           String
+  company        String?
+  trade          PartnerTrade      @default(OTHER)
+  phone          String?
+  email          String?
+  area           String?
+  notes          String?
+  status         PartnerStatus     @default(ACTIVE)
+  customerId     String?
+  customer       Customer?         @relation("ReferralPartnerCustomer", fields: [customerId], references: [id])
+  enquiries      Enquiry[]
+  followUps      FollowUp[]
+  activities     PartnerActivity[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  deletedAt      DateTime?
+
+  @@index([organisationId, status])
+  @@index([organisationId, name])
+}
+
+enum PartnerActivityKind {
+  CALL
+  VISIT
+  MESSAGE
+  NOTE
+}
+
+// The partner page's "Log contact" / notes history.
+model PartnerActivity {
+  id             String              @id @default(cuid())
+  organisationId String
+  organisation   Organisation        @relation(fields: [organisationId], references: [id])
+  partnerId      String
+  partner        ReferralPartner     @relation(fields: [partnerId], references: [id])
+  kind           PartnerActivityKind
+  note           String?
+  // Plain scalar (no relation) -- same convention as Job.deletedById.
+  userId         String?
+  occurredAt     DateTime            @default(now())
+  createdAt      DateTime            @default(now())
+  deletedAt      DateTime?
+
+  @@index([partnerId, occurredAt])
 }

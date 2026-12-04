@@ -5,6 +5,8 @@ import { getFileUrl } from "@/lib/storage/supabase";
 import { mapPropertyTypeToSector } from "@/lib/sector";
 import { enquiryStageLabels, enquiryStages, type EnquiryFieldsInput, type PublicEnquiryInput } from "@/validators/enquiry";
 import type { propertyTypes } from "@/validators/customer";
+import { publicHeardToKind } from "@/lib/lead-source";
+import { setCustomerFirstTouch, sourceIdForKind } from "@/services/lead-source.service";
 
 /** Resolves stored file paths (the bucket is private) to viewable signed URLs, falling back to the raw path if signing fails so an image just breaks rather than the page crashing. */
 async function resolveFileUrls<T extends { url: string; thumbnailUrl: string | null }>(files: T[]): Promise<T[]> {
@@ -32,6 +34,10 @@ export type EnquiryCardItem = {
   createdAt: Date;
   assignedTo: { id: string; name: string } | null;
   files: Array<{ id: string; url: string; thumbnailUrl: string | null; kind: string }>;
+  /** Phase 4A, section 2. */
+  leadSource: { id: string; name: string; kind: string } | null;
+  referralPartner: { id: string; name: string } | null;
+  referrerName: string | null;
 };
 
 export type EnquiryDetail = {
@@ -75,19 +81,36 @@ export type EnquiryDetail = {
     createdAt: Date;
   } | null;
   customer: { id: string; name: string } | null;
+  /** Phase 4A, sections 2-3 -- where it came from (all null = "Unknown source"). */
+  leadSourceId: string | null;
+  leadSource: { id: string; name: string; kind: string } | null;
+  referralPartnerId: string | null;
+  referralPartner: { id: string; name: string; company: string | null } | null;
+  referredByCustomerId: string | null;
+  referredByCustomer: { id: string; name: string } | null;
+  referrerName: string | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type EnquirySourceInput = {
+  leadSourceId: string | null;
+  referralPartnerId: string | null;
+  referredByCustomerId: string | null;
+  referrerName: string | null;
 };
 
 export type CustomerMatch = { id: string; name: string; email: string | null; phone: string | null; company: string | null };
 export type AssigneeOption = { id: string; name: string };
 
-export async function listEnquiries(sector?: Sector): Promise<EnquiryCardItem[]> {
+export async function listEnquiries(sector?: Sector, opts: { unknownSource?: boolean } = {}): Promise<EnquiryCardItem[]> {
   const rows = await db.enquiry.findMany({
-    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}) },
+    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}), ...(opts.unknownSource ? { leadSourceId: null } : {}) },
     include: {
       assignedTo: { select: { id: true, name: true } },
       files: { select: { id: true, url: true, thumbnailUrl: true, kind: true }, take: 4 },
+      leadSource: { select: { id: true, name: true, kind: true } },
+      referralPartner: { select: { id: true, name: true } },
     },
     orderBy: { kanbanOrder: "asc" },
   });
@@ -119,6 +142,9 @@ export async function getEnquiry(id: string): Promise<EnquiryDetail | null> {
         },
       },
       customer: { select: { id: true, name: true } },
+      leadSource: { select: { id: true, name: true, kind: true } },
+      referralPartner: { select: { id: true, name: true, company: true } },
+      referredByCustomer: { select: { id: true, name: true } },
     },
   });
   if (!row) return null;
@@ -128,6 +154,11 @@ export async function getEnquiry(id: string): Promise<EnquiryDetail | null> {
 
 export async function createPublicEnquiry(data: PublicEnquiryInput): Promise<{ id: string }> {
   const kanbanOrder = await db.enquiry.count({ where: { organisationId: ORG_ID, stage: "NEW" } });
+  // Phase 4A, section 2 -- "How did you hear about us?" mapped onto the
+  // owner's lead sources; nothing chosen = the website form itself. A
+  // tradesperson's name is stored as text only, never matched to a partner.
+  const leadSourceId = await sourceIdForKind(publicHeardToKind(data.heardAbout)).catch(() => null);
+  const referrerName = data.heardAbout === "TRADESPERSON" ? data.referrerName?.trim() || null : null;
 
   const enquiry = await db.enquiry.create({
     data: {
@@ -150,6 +181,8 @@ export async function createPublicEnquiry(data: PublicEnquiryInput): Promise<{ i
       consentGiven: data.consentGiven,
       stage: "NEW",
       kanbanOrder,
+      leadSourceId,
+      referrerName,
       files: {
         create: data.files.map((f) => ({
           organisationId: ORG_ID,
@@ -190,6 +223,32 @@ export async function moveEnquiry(id: string, toStage: (typeof enquiryStages)[nu
       },
     });
   }
+}
+
+/**
+ * Phase 4A, section 2 -- sets where an enquiry came from. A partner is only
+ * kept with a REFERRAL_PARTNER source, a referring customer only with a
+ * CUSTOMER_REFERRAL one. Gives a linked customer this as their first-touch
+ * source when they have none. Returns the before/after for the audit log.
+ */
+export async function setEnquirySource(id: string, input: EnquirySourceInput): Promise<{ before: EnquirySourceInput; after: EnquirySourceInput }> {
+  return db.$transaction(async (tx) => {
+    const current = await tx.enquiry.findUniqueOrThrow({ where: { id }, select: { customerId: true, leadSourceId: true, referralPartnerId: true, referredByCustomerId: true, referrerName: true } });
+    const source = input.leadSourceId ? await tx.leadSource.findFirst({ where: { id: input.leadSourceId, organisationId: ORG_ID }, select: { id: true, kind: true } }) : null;
+    if (input.leadSourceId && !source) throw new Error("That lead source no longer exists.");
+    const after: EnquirySourceInput = {
+      leadSourceId: source?.id ?? null,
+      referralPartnerId: source?.kind === "REFERRAL_PARTNER" ? input.referralPartnerId : null,
+      referredByCustomerId: source?.kind === "CUSTOMER_REFERRAL" ? input.referredByCustomerId : null,
+      referrerName: input.referrerName?.trim() || null,
+    };
+    if (after.referredByCustomerId && after.referredByCustomerId === current.customerId) throw new Error("A customer can't refer themselves.");
+    await tx.enquiry.update({ where: { id }, data: after });
+    if (current.customerId) await setCustomerFirstTouch(current.customerId, after.leadSourceId, tx);
+    const { customerId: _c, ...before } = current;
+    void _c;
+    return { before, after };
+  });
 }
 
 export async function updateEnquiryFields(id: string, data: EnquiryFieldsInput) {
@@ -281,6 +340,8 @@ export async function convertToNewCustomer(enquiryId: string): Promise<{ custome
     const property = await findOrCreateProperty(tx, customer.id, enquiry.addressText, enquiry.postcode, enquiry.propertyType);
 
     await tx.enquiry.update({ where: { id: enquiryId }, data: { customerId: customer.id, propertyId: property.id } });
+    // Phase 4A, section 2 -- first-touch source from this, their first enquiry.
+    await setCustomerFirstTouch(customer.id, enquiry.leadSourceId, tx);
 
     return { customerId: customer.id, alreadyConverted: false };
   });
@@ -297,6 +358,7 @@ export async function convertToExistingCustomer(enquiryId: string, customerId: s
     const property = await findOrCreateProperty(tx, customerId, enquiry.addressText, enquiry.postcode, enquiry.propertyType);
 
     await tx.enquiry.update({ where: { id: enquiryId }, data: { customerId, propertyId: property.id } });
+    await setCustomerFirstTouch(customerId, enquiry.leadSourceId, tx);
     await tx.timelineEvent.create({
       data: { customerId, type: "ENQUIRY_LINKED", title: `Enquiry linked: ${enquiry.description.slice(0, 80)}` },
     });

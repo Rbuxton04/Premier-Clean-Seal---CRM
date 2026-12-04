@@ -30,6 +30,7 @@ import { isXeroLinked } from "@/services/xero-connection.service";
 import { xeroContactUrl } from "@/lib/xero/config";
 import { XeroContactPanel } from "./xero-contact-panel";
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
+import { SourceBadge } from "@/components/source-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,7 @@ export default async function CustomerProfilePage({ params }: { params: { id: st
             ))}
             {customer.marketingEmail && <Badge variant="secondary">Email opt-in</Badge>}
             {customer.marketingSms && <Badge variant="secondary">SMS opt-in</Badge>}
+            <SourceBadge source={customer.leadSource} />
           </div>
           {isAdmin && <DeleteCustomerButton customerId={customer.id} customerName={customer.name} redirectTo="/customers" />}
         </div>

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { propertyTypes } from "@/validators/customer";
 import { sectors } from "@/lib/sector";
+import { publicHeardOptions } from "@/lib/lead-source";
 
 export const workTypes = [
   "BATHROOM",
@@ -103,6 +104,9 @@ export const publicEnquirySchema = z.object({
   preferredDate: z.coerce.date().optional(),
   consentGiven: z.boolean().refine((v) => v === true, { message: "Consent is required to submit this form" }),
   files: z.array(uploadedFileSchema).default([]),
+  // Phase 4A, section 2 -- optional "How did you hear about us?".
+  heardAbout: z.enum(publicHeardOptions).optional(),
+  referrerName: z.string().trim().max(120, "Keep the name under 120 characters").optional(),
 });
 
 export type PublicEnquiryInput = z.infer<typeof publicEnquirySchema>;
@@ -123,3 +127,16 @@ export const enquiryFieldsSchema = z.object({
 });
 
 export type EnquiryFieldsInput = z.infer<typeof enquiryFieldsSchema>;
+
+// Phase 4A, section 2 -- the Source panel on the enquiry page.
+const optionalId = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((v) => (v ? v : null));
+export const enquirySourceSchema = z.object({
+  leadSourceId: optionalId,
+  referralPartnerId: optionalId,
+  referredByCustomerId: optionalId,
+  referrerName: z.string().trim().max(120).optional().nullable().transform((v) => v || null),
+});

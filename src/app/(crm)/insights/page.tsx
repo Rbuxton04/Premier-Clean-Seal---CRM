@@ -16,6 +16,7 @@ import { monthRange } from "@/lib/crew-metrics";
 import { dateToUkWallTime } from "@/lib/crew-booking";
 import { getOperativeTable } from "@/services/crew-metrics.service";
 import type { OperativeRow } from "@/lib/crew-metrics";
+import { TopPartnersCard } from "@/components/partners/top-partners-card";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +129,8 @@ export default async function InsightsPage({ searchParams }: { searchParams: { c
               </CardContent>
             </Card>
           )}
+
+          <TopPartnersCard sector={sectorFilter ?? undefined} />
 
           <Card>
             <CardHeader>

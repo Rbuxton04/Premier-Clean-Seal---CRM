@@ -41,6 +41,27 @@ async function main() {
     });
   }
 
+  // Phase 4A, section 2 -- belt-and-braces alongside the migration's own
+  // seed INSERT (which matches nothing on a fresh database, for the same
+  // reason as sectorDefaults above). Only when the org has no sources at
+  // all, so a redeploy never re-adds one the owner renamed or switched off.
+  if ((await db.leadSource.count({ where: { organisationId: org.id } })) === 0) {
+    const starterSources = [
+      ["Trade referral (partner)", "REFERRAL_PARTNER"],
+      ["Customer referral", "CUSTOMER_REFERRAL"],
+      ["Repeat customer", "REPEAT"],
+      ["Website form", "WEBSITE"],
+      ["Google search / Maps", "GOOGLE"],
+      ["Social media", "SOCIAL"],
+      ["Our outreach", "OUTREACH"],
+      ["Tender / portal", "TENDER"],
+      ["Other", "OTHER"],
+    ] as const;
+    await db.leadSource.createMany({
+      data: starterSources.map(([name, kind], i) => ({ organisationId: org.id, name, kind, sortOrder: (i + 1) * 10 })),
+    });
+  }
+
   // Starter silicone product catalogue. Stock/pricing fields are only ever
   // applied on first CREATE below (never on an existing row), so re-running
   // this on redeploy can't clobber a real stock count or delivery someone

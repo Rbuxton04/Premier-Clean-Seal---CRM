@@ -19,6 +19,14 @@ import { AiAnalysisPanel } from "./ai-analysis-panel";
 import type { Findings } from "@/lib/ai/provider";
 import { LinkToCustomerButton, ConvertToCustomerButton } from "./enquiry-convert-buttons";
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
+import { SourceBadge } from "@/components/source-badge";
+import { SourcePanel } from "./source-panel";
+import { listLeadSourceOptions } from "@/services/lead-source.service";
+import { listPartnerOptions } from "@/services/partner.service";
+import { listCustomers } from "@/services/customer.service";
+import { suggestLeadSourceKind } from "@/lib/lead-source";
+import { getCurrentUser } from "@/lib/auth";
+import { can, hasAnyRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +34,18 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
   const enquiry = await getEnquiry(params.id);
   if (!enquiry) notFound();
 
-  const [assignees, matchingCustomers, products, pendingTask] = await Promise.all([
+  const [assignees, matchingCustomers, products, pendingTask, sources, partners, customers, user] = await Promise.all([
     listAssigneeOptions(),
     enquiry.customerId ? Promise.resolve([]) : findMatchingCustomers(enquiry.email, enquiry.phone),
     listProductOptions(),
     getPendingAnalysisTask(enquiry.id),
+    listLeadSourceOptions(),
+    listPartnerOptions(),
+    listCustomers(),
+    getCurrentUser(),
   ]);
+  const canEditSource = hasAnyRole(user, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES"]);
+  const canAddPartner = user ? await can(user.roles, "partners", "create") : false;
   const aiConfigured = isAiConfigured();
   const photosAvailable = isSupabaseStorageConfigured();
 
@@ -46,6 +60,7 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
           <SectorBadge sector={enquiry.sector} />
           <Badge variant="secondary">{enquiryStageLabels[enquiry.stage as keyof typeof enquiryStageLabels]}</Badge>
           <Badge variant="outline">{priorityLabels[enquiry.priority as keyof typeof priorityLabels]} priority</Badge>
+          <SourceBadge source={enquiry.leadSource} partner={enquiry.referralPartner} referrerName={enquiry.referrerName} />
         </div>
         <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
         <div className="mt-2 flex flex-wrap gap-4 text-sm text-muted-foreground">
@@ -138,6 +153,22 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
                 estimatedValue={enquiry.estimatedValue}
                 sector={enquiry.sector}
                 assignees={assignees}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Where it came from</CardTitle></CardHeader>
+            <CardContent>
+              <SourcePanel
+                enquiryId={enquiry.id}
+                current={{ leadSourceId: enquiry.leadSourceId, referralPartnerId: enquiry.referralPartnerId, referredByCustomerId: enquiry.referredByCustomerId, referrerName: enquiry.referrerName }}
+                sources={sources}
+                partners={partners}
+                customers={customers.filter((c) => c.id !== enquiry.customerId).map((c) => ({ id: c.id, name: c.name }))}
+                suggestedKind={suggestLeadSourceKind(enquiry.description)}
+                canEdit={canEditSource}
+                canAddPartner={canAddPartner}
               />
             </CardContent>
           </Card>

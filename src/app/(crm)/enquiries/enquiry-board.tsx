@@ -22,6 +22,7 @@ import { enquiryStages, enquiryStageLabels, priorityDotClass } from "@/validator
 import type { EnquiryCardItem } from "@/services/enquiry.service";
 import { moveEnquiryAction } from "./actions";
 import { SectorBadge } from "@/components/sector-badge";
+import { SourceBadge } from "@/components/source-badge";
 
 function ageLabel(date: Date | string) {
   const ms = Date.now() - new Date(date).getTime();
@@ -51,6 +52,9 @@ function EnquiryCard({ enquiry }: { enquiry: EnquiryCardItem }) {
           />
         </div>
         <p className="text-xs text-muted-foreground">{enquiry.postcode}</p>
+        <div className="mt-1">
+          <SourceBadge source={enquiry.leadSource} partner={enquiry.referralPartner} referrerName={enquiry.referrerName} linkPartner={false} />
+        </div>
         {enquiry.company && <p className="text-xs text-muted-foreground">{enquiry.company}</p>}
 
         {enquiry.files.length > 0 ? (
@@ -169,7 +173,7 @@ export function EnquiryBoard({ initialEnquiries }: { initialEnquiries: EnquiryCa
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}>
+    <DndContext id="enquiry-board" sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd}>
       <div className="flex gap-3 overflow-x-auto pb-4">
         {enquiryStages.map((stage) => (
           <Column key={stage} stage={stage} ids={columns[stage]} byId={byId} />

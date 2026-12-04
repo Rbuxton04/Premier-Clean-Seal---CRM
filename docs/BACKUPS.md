@@ -78,6 +78,12 @@ backup you can trust.
    which day, for how many hours, including soft-deleted rows),
    `followUps` (Phase 4A, section 1 -- the shared follow-up / to-do list,
    open, done and soft-deleted),
+   `leadSources` (Phase 4A, section 2 -- the owner's list of where
+   enquiries come from, including switched-off ones),
+   `referralPartners` (Phase 4A, section 3 -- the trades and agents who
+   refer work, including soft-deleted ones),
+   `partnerActivities` (Phase 4A, section 3 -- the contact log on each
+   partner: calls, visits, thank-yous),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -96,9 +102,18 @@ backup you can trust.
    after both. `jobBookings` references `organisations`, `jobs` and
    (optionally) `users` -- restore it after all three. `jobLabour`
    references `organisations`, `jobs` and `users` -- same.
+   `leadSources` references only `organisations` -- restore it straight
+   after that. `referralPartners` references `organisations` and,
+   optionally, `customers` (a partner who is also a customer) -- restore it
+   after both. Because `enquiries` and `customers` now carry an optional
+   `leadSourceId`, and `enquiries` an optional `referralPartnerId`, restore
+   `leadSources` before `customers`, then `customers`, then
+   `referralPartners`, then `enquiries` (or restore those columns as null
+   and update them afterwards). `partnerActivities` references
+   `referralPartners` and `users` -- restore it after both.
    `followUps` references `organisations` and, optionally, `customers`,
-   `enquiries`, `quotes`, `jobs` and `users` (assignee) -- restore it after
-   all of those.
+   `enquiries`, `quotes`, `jobs`, `referralPartners` and `users`
+   (assignee) -- restore it after all of those.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real

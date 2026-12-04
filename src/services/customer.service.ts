@@ -27,6 +27,8 @@ export type CustomerWithDetail = {
   /** Phase 2B, section 3. */
   xeroContactId: string | null;
   xeroContactName: string | null;
+  /** Phase 4A, section 2 -- first-touch lead source. */
+  leadSource: { id: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -103,6 +105,7 @@ export async function getCustomer(id: string): Promise<CustomerWithDetail | null
       communications: { orderBy: { createdAt: "desc" }, take: 50 },
       jobs: { orderBy: { createdAt: "desc" }, take: 20 },
       _count: { select: { jobs: true, quotes: true, enquiries: true } },
+      leadSource: { select: { id: true, name: true } },
     },
   });
   return customer as CustomerWithDetail | null;

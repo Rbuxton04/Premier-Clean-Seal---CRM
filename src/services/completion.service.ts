@@ -1,3 +1,4 @@
+import { createPartnerThankYou } from "@/services/partner.service";
 import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { nextDocumentNumber } from "@/lib/numbering";
@@ -384,6 +385,11 @@ export async function finishJob(jobId: string, input: CompletionInput, actorId: 
         : []),
     ],
   });
+
+  // Phase 4A, section 3 -- a job from a partner-referred enquiry: one
+  // "thank the partner" follow-up for the job's lead (never a message).
+  // Best-effort: it must never stop the job completing.
+  await createPartnerThankYou(jobId, actorId).catch((err) => console.error(`Partner thank-you follow-up failed for job ${jobId}`, err));
 
   return {
     jobId,

@@ -18,6 +18,7 @@ import { QuoteActions } from "./quote-actions";
 import { DeleteQuoteButton } from "../delete-quote-button";
 import { getCurrentUser } from "@/lib/auth";
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
+import { SourceBadge } from "@/components/source-badge";
 import { hasRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,11 @@ export default async function QuoteDetailPage({ params }: { params: { id: string
             <Badge variant={quoteStatusBadgeVariant[ds as keyof typeof quoteStatusBadgeVariant] ?? "outline"}>
               {quoteStatusLabels[ds as keyof typeof quoteStatusLabels] ?? ds}
             </Badge>
+            <SourceBadge
+              source={quote.enquiry?.leadSource ?? quote.customer.leadSource}
+              partner={quote.enquiry?.referralPartner ?? null}
+              referrerName={quote.enquiry?.referrerName ?? null}
+            />
           </div>
           {hasRole(user, "ADMIN") && <DeleteQuoteButton quoteId={quote.id} quoteNumber={quote.quoteNumber} redirectTo="/quotes" />}
         </div>

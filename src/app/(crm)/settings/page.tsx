@@ -42,6 +42,10 @@ export default async function SettingsPage() {
         )}
         {isAdmin && (
           <>
+            <a href="/settings/lead-sources" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
+              <p className="font-medium">Lead sources →</p>
+              <p className="text-sm text-muted-foreground">Where enquiries come from: rename, add, reorder or switch off sources, and when to flag quiet partners.</p>
+            </a>
             <a href="/settings/staff" className="block max-w-2xl rounded-lg border p-4 hover:bg-accent/40 transition-colors">
               <p className="font-medium">Staff &amp; roles →</p>
               <p className="text-sm text-muted-foreground">Manage who has access and what they can do.</p>

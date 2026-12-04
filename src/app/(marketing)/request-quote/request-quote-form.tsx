@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
+import { publicHeardLabels, publicHeardOptions } from "@/lib/lead-source";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { propertyTypes, propertyTypeLabels } from "@/validators/customer";
@@ -28,6 +29,8 @@ export function RequestQuoteForm({ photosEnabled }: { photosEnabled: boolean }) 
   const [success, setSuccess] = useState(false);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
   const [formRenderedAt] = useState(() => Date.now());
+  // Phase 4A, section 2 -- optional "How did you hear about us?".
+  const [heardAbout, setHeardAbout] = useState("");
 
   function toggleWorkType(value: string) {
     setSelectedWorkTypes((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
@@ -131,6 +134,8 @@ export function RequestQuoteForm({ photosEnabled }: { photosEnabled: boolean }) 
           preferredDate: data.get("preferredDate") || undefined,
           consentGiven,
           files,
+          heardAbout: heardAbout || undefined,
+          referrerName: heardAbout === "TRADESPERSON" ? String(data.get("referrerName") ?? "").trim() || undefined : undefined,
           website: data.get("website") || "",
           formRenderedAt,
         }),
@@ -239,6 +244,22 @@ export function RequestQuoteForm({ photosEnabled }: { photosEnabled: boolean }) 
           <Label htmlFor="preferredDate">Preferred appointment date (optional)</Label>
           <Input id="preferredDate" name="preferredDate" type="date" />
         </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="heardAbout">How did you hear about us? (optional)</Label>
+          <Select id="heardAbout" name="heardAbout" value={heardAbout} onChange={(e) => setHeardAbout(e.target.value)}>
+            <option value="">Choose one…</option>
+            {publicHeardOptions.map((o) => <option key={o} value={o}>{publicHeardLabels[o]}</option>)}
+          </Select>
+        </div>
+        {heardAbout === "TRADESPERSON" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="referrerName">Their name or company (optional)</Label>
+            <Input id="referrerName" name="referrerName" maxLength={120} placeholder="So we can thank them" />
+          </div>
+        )}
       </div>
 
       <div className="space-y-2">

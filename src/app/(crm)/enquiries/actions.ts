@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { enquiryFieldsSchema, enquiryStages } from "@/validators/enquiry";
+import { enquiryFieldsSchema, enquiryStages, enquirySourceSchema } from "@/validators/enquiry";
+import { getCurrentUser } from "@/lib/auth";
+import { hasAnyRole } from "@/lib/permissions";
 import { aiAnalysisFieldsSchema } from "@/validators/ai-analysis";
 import * as EnquiryService from "@/services/enquiry.service";
 import * as AiService from "@/services/ai.service";
@@ -131,4 +133,23 @@ export async function updateAiAnalysisFieldsAction(enquiryId: string, _prev: AiF
 
   revalidatePath(`/enquiries/${enquiryId}`);
   return { ok: true, message: "Saved" };
+}
+
+// Phase 4A, section 2 -- the Source panel. Desk roles only.
+export async function setEnquirySourceAction(id: string, input: unknown): Promise<RecordActionResult> {
+  const user = await getCurrentUser();
+  if (!user || !hasAnyRole(user, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES"])) return { ok: false, message: "You can't change where an enquiry came from." };
+  const parsed = enquirySourceSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Please check the source." };
+  try {
+    const { before, after } = await EnquiryService.setEnquirySource(id, parsed.data);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "enquiry.source", resourceId: id, before, after, ip });
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Could not save the source." };
+  }
+  revalidatePath(`/enquiries/${id}`);
+  revalidatePath("/enquiries");
+  revalidatePath("/partners");
+  return { ok: true, message: "Source saved" };
 }

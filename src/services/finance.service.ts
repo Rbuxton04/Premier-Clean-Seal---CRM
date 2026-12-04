@@ -144,6 +144,9 @@ export type FinanceInvoiceRow = {
   deletedAt: Date | null;
   customer: { id: string; name: string };
   job: { id: string; jobNumber: string } | null;
+  /** Phase 4A, section 2 -- the job's enquiry source, else the customer's first-touch source. */
+  leadSource: string | null;
+  referralPartner: string | null;
 };
 
 /**
@@ -164,12 +167,19 @@ export async function listFinanceInvoices(filter: FinanceInvoiceFilter): Promise
       ...(filter.sector ? { sector: filter.sector } : {}),
     },
     include: {
-      customer: { select: { id: true, name: true } },
-      job: { select: { id: true, jobNumber: true } },
+      customer: { select: { id: true, name: true, leadSource: { select: { name: true } } } },
+      job: { select: { id: true, jobNumber: true, quote: { select: { enquiry: { select: { leadSource: { select: { name: true } }, referralPartner: { select: { name: true } } } } } } } },
     },
     orderBy: { createdAt: "desc" },
   });
-  return rows as FinanceInvoiceRow[];
+  return rows.map((r) => ({
+    id: r.id, invoiceNumber: r.invoiceNumber, createdAt: r.createdAt, dueDate: r.dueDate, subtotal: r.subtotal, vatAmount: r.vatAmount, amount: r.amount,
+    status: r.status, sector: r.sector, poNumber: r.poNumber, paidAt: r.paidAt, deletedAt: r.deletedAt,
+    customer: { id: r.customer.id, name: r.customer.name },
+    job: r.job ? { id: r.job.id, jobNumber: r.job.jobNumber } : null,
+    leadSource: r.job?.quote?.enquiry?.leadSource?.name ?? r.customer.leadSource?.name ?? null,
+    referralPartner: r.job?.quote?.enquiry?.referralPartner?.name ?? null,
+  }));
 }
 
 export type OutstandingInvoiceRow = {
@@ -341,7 +351,7 @@ function toCsv(headers: string[], rows: Array<Array<string | number>>): string {
 }
 
 export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
-  const headers = ["Date", "Invoice No.", "Customer", "Job", "PO number", "Net", "VAT", "Gross", "Status", "Sector", "Paid date", "Voided"];
+  const headers = ["Date", "Invoice No.", "Customer", "Job", "PO number", "Net", "VAT", "Gross", "Status", "Sector", "Paid date", "Voided", "Lead source", "Referral partner"];
   const body = rows.map((r) => [
     r.createdAt.toLocaleDateString("en-GB"),
     r.invoiceNumber,
@@ -355,6 +365,8 @@ export function buildInvoicesCsv(rows: FinanceInvoiceRow[]): string {
     r.sector,
     r.paidAt ? r.paidAt.toLocaleDateString("en-GB") : "",
     r.deletedAt ? "Yes" : "No",
+    r.leadSource ?? "Unknown",
+    r.referralPartner ?? "",
   ]);
   return toCsv(headers, body);
 }
