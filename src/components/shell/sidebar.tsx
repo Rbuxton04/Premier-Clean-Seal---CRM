@@ -9,9 +9,9 @@ import { BrandSwoosh } from "./brand-swoosh";
 import { visibleNavGroups } from "./nav-items";
 import type { Role } from "@prisma/client";
 
-export function Sidebar({ roles }: { roles: Role[] }) {
+export function Sidebar({ roles, isOperative = false }: { roles: Role[]; isOperative?: boolean }) {
   const pathname = usePathname();
-  const groups = visibleNavGroups(roles);
+  const groups = visibleNavGroups(roles, isOperative);
 
   return (
     <aside className="hidden md:flex w-60 shrink-0 flex-col bg-brand-slate-ink text-brand-silver">

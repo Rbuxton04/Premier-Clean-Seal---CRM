@@ -16,10 +16,10 @@ import type { SectorCookieValue } from "@/lib/sector";
 // `hidden md:flex`, so it renders nothing below md) — same nav data via
 // nav-items.ts, presented as a slide-in panel with its own trigger since
 // there's no shared Dialog primitive in this codebase to build on.
-export function MobileNav({ roles, sectorFilter }: { roles: Role[]; sectorFilter: SectorCookieValue }) {
+export function MobileNav({ roles, sectorFilter, isOperative = false }: { roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const groups = visibleNavGroups(roles);
+  const groups = visibleNavGroups(roles, isOperative);
 
   // Close on navigation and on Escape; lock body scroll while open so the
   // page behind the drawer doesn't scroll along with it.

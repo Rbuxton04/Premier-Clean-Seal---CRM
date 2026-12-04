@@ -268,3 +268,22 @@ history; no git tags mark milestones):
   by `isXeroLinked()` -- with no `XERO_*` env vars the app behaves as
   after Phase 2A. Code in `src/lib/xero/*` (pure, with `check-xero-*.mjs`)
   and `src/services/xero-*.service.ts`.
+- **Phase 3 (crew and man-days)**: `User.isOperative` ("On the tools"),
+  working weekdays / hours per man-day / bank holidays (GOV.UK, cached in
+  `BankHolidayCache`, never breaks a page) on Settings -> Crew & working
+  days, and `StaffAbsence` days off (`/days-off`). `JobBooking` (one row
+  per operative per job per day, `userId` null = TBC) is the **source of
+  truth** for scheduling: `Job.scheduledStart/End/technicianId` (now "the
+  lead") are derived from it by `syncJobFromBookings()` in
+  `src/services/booking.service.ts`, called after every booking change --
+  never write those three fields directly. "Assigned to me" = lead or
+  booked on any day (`assignedToUserWhere`). Job page Crew & days panel,
+  per-operative-day calendar. `JobLabour` records who worked and for how
+  long (completion step, Edit labour, My day Start/Finish); man-days =
+  hours / `workingDayHours`; jobs without labour are excluded from
+  figures, never back-filled. Crew metrics (GBP per man-day, utilisation,
+  productivity) on the dashboard and Insights (per-operative = Admin
+  only). `/my-day` is the operative phone view and the landing page for
+  technician-only users. Pure modules: `crew-capacity.ts`,
+  `crew-booking.ts`, `labour-math.ts`, `crew-metrics.ts`, each with a
+  `check-*.mjs`.

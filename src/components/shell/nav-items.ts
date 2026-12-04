@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Inbox, Users, FileText, Wrench, CalendarDays,
   Images, FolderOpen, Layers, Receipt, ShieldCheck, Megaphone, Sparkles, Search, Map, PoundSterling, Building2, FileBadge, Ruler,
-  Palmtree,
+  Palmtree, Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Role } from "@prisma/client";
@@ -9,13 +9,20 @@ import type { Role } from "@prisma/client";
 // roles, when set, restricts an item to those roles only (checked before the
 // TECHNICIAN allow-list below) — used for the finance-scoped ACCOUNTANT role
 // so it doesn't need its own parallel filtering scheme.
-export type NavItem = { href: string; label: string; icon: LucideIcon; roles?: Role[] };
+export type NavItem = { href: string; label: string; icon: LucideIcon; roles?: Role[]; operativeOnly?: boolean };
 export type NavGroup = { heading: string | null; items: NavItem[] };
 
 // Single source of truth for the nav, shared by the desktop sidebar and the
 // mobile drawer so the two never drift out of sync.
 export const navGroups: NavGroup[] = [
-  { heading: null, items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    heading: null,
+    items: [
+      // Phase 3, section 5 -- shown to anyone who "works on the tools", whatever their roles.
+      { href: "/my-day", label: "My day", icon: Sun, operativeOnly: true },
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    ],
+  },
   {
     heading: "SALES",
     items: [
@@ -68,7 +75,7 @@ export const navGroups: NavGroup[] = [
 // hotel corridor's rooms done/snag/no-access as the day's work happens is
 // exactly the field use case this feature is built for. Certifications is
 // included read-only so a technician can check their own CSCS/DBS expiry.
-const TECHNICIAN_ALLOWED_HREFS = new Set(["/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents", "/days-off"]);
+const TECHNICIAN_ALLOWED_HREFS = new Set(["/my-day", "/jobs", "/properties", "/certifications", "/calendar", "/map", "/gallery", "/documents", "/days-off"]);
 
 /** Single-role visibility rule that visibleNavGroups() unions across all of a user's roles — most-permissive wins. */
 function roleCanSeeItem(role: Role, item: NavItem): boolean {
@@ -84,11 +91,11 @@ function roleCanSeeItem(role: Role, item: NavItem): boolean {
 // Roles are additive: an item shows if ANY of the user's roles would show it
 // on its own (e.g. ADMIN + TECHNICIAN sees the full admin nav, not the
 // technician-restricted one, since ADMIN alone already grants everything).
-export function visibleNavGroups(roles: Role[]): NavGroup[] {
+export function visibleNavGroups(roles: Role[], isOperative = false): NavGroup[] {
   return navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => roles.some((role) => roleCanSeeItem(role, item))),
+      items: group.items.filter((item) => (item.operativeOnly ? isOperative : roles.some((role) => roleCanSeeItem(role, item)))),
     }))
     .filter((group) => group.items.length > 0);
 }

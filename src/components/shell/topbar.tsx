@@ -11,7 +11,7 @@ import { MobileNav } from "@/components/shell/mobile-nav";
 import { SectorSwitch } from "@/components/shell/sector-switch";
 import type { SectorCookieValue } from "@/lib/sector";
 
-export function Topbar({ devMode, roles, sectorFilter }: { devMode: boolean; roles: Role[]; sectorFilter: SectorCookieValue }) {
+export function Topbar({ devMode, roles, sectorFilter, isOperative = false }: { devMode: boolean; roles: Role[]; sectorFilter: SectorCookieValue; isOperative?: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
 
@@ -26,7 +26,7 @@ export function Topbar({ devMode, roles, sectorFilter }: { devMode: boolean; rol
 
   return (
     <header className="flex h-14 items-center gap-2 border-b bg-card px-4 sm:gap-4 sm:px-6">
-      <MobileNav roles={roles} sectorFilter={sectorFilter} />
+      <MobileNav roles={roles} sectorFilter={sectorFilter} isOperative={isOperative} />
       <form
         className="relative min-w-0 flex-1 max-w-md"
         onSubmit={(e) => {

@@ -29,9 +29,9 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar roles={roles} />
+      <Sidebar roles={roles} isOperative={user?.isOperative ?? false} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar devMode={devMode} roles={roles} sectorFilter={sectorFilter} />
+        <Topbar devMode={devMode} roles={roles} sectorFilter={sectorFilter} isOperative={user?.isOperative ?? false} />
         <main className="flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>

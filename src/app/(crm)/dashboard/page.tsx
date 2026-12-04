@@ -30,6 +30,8 @@ import { getSectorSplitReport, type SectorSplitPreset } from "@/services/sector-
 import { SectorSplitCard } from "./sector-split-card";
 import { CrewCard } from "./crew-card";
 import { getCrewMetrics } from "@/services/crew-metrics.service";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +129,9 @@ async function loadKpis(sector?: Sector): Promise<{ kpis: Kpi[]; dbOnline: boole
 const SECTOR_SPLIT_PRESETS: SectorSplitPreset[] = ["month", "last3months", "last12months", "ytd"];
 
 export default async function DashboardPage({ searchParams }: { searchParams: { splitPeriod?: string } }) {
+  // Phase 3, section 5 -- technician-only users land on My day.
+  const me = await getCurrentUser();
+  if (me && me.roles.length > 0 && me.roles.every((r) => r === "TECHNICIAN")) redirect("/my-day");
   const sectorFilter = await getSectorFilter();
   const { kpis, dbOnline } = await loadKpis(sectorFilter ?? undefined);
   const alerts = await loadAlerts(dbOnline, sectorFilter ?? undefined);
