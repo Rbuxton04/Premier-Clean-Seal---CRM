@@ -50,6 +50,19 @@ export const completionPhotoSchema = z.object({
 });
 export type CompletionPhotoInput = z.infer<typeof completionPhotoSchema>;
 
+// Phase 3, section 3 -- "Who worked and for how long": one row per
+// operative per day. Optional so a job with no crew can still complete; a
+// job completed with no rows shows "Labour not recorded".
+export const labourRowSchema = z.object({
+  userId: z.string().min(1, "Choose an operative"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
+  hours: z.coerce.number().positive("Hours must be more than 0").max(24, "At most 24 hours"),
+  note: z.string().max(500).optional(),
+  source: z.enum(["PLANNED", "MY_DAY", "MANUAL"]).optional(),
+});
+export type LabourRowInput = z.infer<typeof labourRowSchema>;
+export const labourRowsSchema = z.array(labourRowSchema).max(500);
+
 export const completionFormSchema = z.object({
   materials: z.array(materialUsageSchema).min(1, "Add at least one material used"),
   metresInstalled: z.coerce.number().nonnegative().optional(),
@@ -59,5 +72,6 @@ export const completionFormSchema = z.object({
   satisfactionRating: z.coerce.number().int().min(1).max(5).optional(),
   signatureUrl: z.string().optional(),
   photos: z.array(completionPhotoSchema).optional(),
+  labour: labourRowsSchema.optional(),
 });
 export type CompletionInput = z.infer<typeof completionFormSchema>;

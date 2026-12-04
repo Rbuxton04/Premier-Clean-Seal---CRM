@@ -11,6 +11,38 @@ import { getSectorDefault } from "@/services/sector-defaults.service";
 import { computeTotalsFromLines, lineTotal } from "@/lib/invoice-line-math";
 import { computeCisSnapshot } from "@/lib/cis-math";
 import { resolveInvoiceDueDate, paymentTermsInWords } from "@/lib/due-date-math";
+import { labourSpan } from "@/lib/labour-math";
+import { DEFAULT_START_TIME, dateToUkWallTime, ukWallTimeToDate } from "@/lib/crew-booking";
+import { toIsoDate } from "@/lib/crew-capacity";
+import { replaceJobLabour, validateLabourRows, type LabourInputRow } from "@/services/labour.service";
+
+/**
+ * Phase 3: Job.actualStart/actualEnd from the labour when the form left
+ * them blank. Start = the first labour day at the earliest My day start
+ * (else that day's booked start time, else 09:00 UK). End = the last labour
+ * day's latest My day finish, else now if that's today, else start time +
+ * the longest hours logged that day.
+ */
+async function actualTimesFromLabour(jobId: string, rows: LabourInputRow[]): Promise<{ start: Date; end: Date } | null> {
+  const span = labourSpan(rows);
+  if (!span) return null;
+  const [timed, bookings] = await Promise.all([
+    db.jobLabour.findMany({ where: { jobId, deletedAt: null, date: { in: [new Date(`${span.first}T00:00:00.000Z`), new Date(`${span.last}T00:00:00.000Z`)] } }, select: { date: true, startedAt: true, finishedAt: true } }),
+    db.jobBooking.findMany({ where: { jobId, date: { in: [new Date(`${span.first}T00:00:00.000Z`), new Date(`${span.last}T00:00:00.000Z`)] } }, select: { date: true, startTime: true } }),
+  ]);
+  const timeOn = (d: string) => bookings.filter((b) => toIsoDate(b.date) === d).map((b) => b.startTime).filter((t): t is string => !!t).sort()[0] ?? DEFAULT_START_TIME;
+  const starts = timed.filter((t) => toIsoDate(t.date) === span.first && t.startedAt).map((t) => t.startedAt!.getTime());
+  const finishes = timed.filter((t) => toIsoDate(t.date) === span.last && t.finishedAt).map((t) => t.finishedAt!.getTime());
+  const start = starts.length ? new Date(Math.min(...starts)) : ukWallTimeToDate(span.first, timeOn(span.first));
+  let end: Date;
+  if (finishes.length) end = new Date(Math.max(...finishes));
+  else if (span.last === dateToUkWallTime(new Date()).date) end = new Date();
+  else {
+    const longest = Math.max(...rows.filter((r) => r.date === span.last).map((r) => r.hours));
+    end = new Date(ukWallTimeToDate(span.last, timeOn(span.last)).getTime() + longest * 3_600_000);
+  }
+  return { start, end: end < start ? start : end };
+}
 
 function addMonths(d: Date, months: number): Date {
   const result = new Date(d);
@@ -50,7 +82,7 @@ export type FinishJobResult = {
  * uploaded to R2 by the browser (see completion-wizard.tsx) by the time this
  * runs — this just records the resulting URLs as MediaFile rows.
  */
-export async function finishJob(jobId: string, input: CompletionInput): Promise<FinishJobResult> {
+export async function finishJob(jobId: string, input: CompletionInput, actorId: string | null = null): Promise<FinishJobResult> {
   const job = await db.job.findUniqueOrThrow({
     where: { id: jobId },
     include: {
@@ -65,8 +97,12 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
   // default"; invoiceDueDays is never null, so no org-wide fallback is
   // needed for it).
   const sectorDefault = await getSectorDefault(job.sector);
-  const actualEnd = input.actualEnd ?? new Date();
-  const actualStart = input.actualStart ?? job.actualStart ?? job.scheduledStart ?? actualEnd;
+  const labourRows: LabourInputRow[] = (input.labour ?? []).map((r) => ({ userId: r.userId, date: r.date, hours: Math.round(r.hours * 100) / 100, note: r.note || null, source: r.source }));
+  const labourError = validateLabourRows(labourRows);
+  if (labourError) throw new Error(labourError);
+  const fromLabour = await actualTimesFromLabour(jobId, labourRows);
+  const actualEnd = input.actualEnd ?? job.actualEnd ?? fromLabour?.end ?? new Date();
+  const actualStart = input.actualStart ?? job.actualStart ?? fromLabour?.start ?? job.scheduledStart ?? actualEnd;
 
   const resolvedMaterials = await Promise.all(
     input.materials.map(async (m) => ({ ...m, productId: await resolveProductId(m) }))
@@ -122,6 +158,9 @@ export async function finishJob(jobId: string, input: CompletionInput): Promise<
     });
     photosSaved++;
   }
+
+  // Phase 3, section 3 -- who worked and for how long (validated above).
+  if (labourRows.length) await replaceJobLabour(jobId, labourRows, actorId);
 
   await db.job.update({
     where: { id: jobId },

@@ -15,6 +15,8 @@ import type { CompletionInput } from "@/validators/completion";
 import type { ProductOption } from "@/services/property.service";
 import { finishJobAction } from "./actions";
 import { SignaturePad } from "./signature-pad";
+import { LabourEditor, labourEditorRowsToInput, newLabourKey, type LabourEditorRow } from "@/components/labour-editor";
+import type { LabourPrefill } from "@/services/labour.service";
 
 function resizeImageFile(file: File, maxDim = 1600, quality = 0.82): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -95,10 +97,12 @@ export function CompletionWizard({
   jobId,
   scheduledStart,
   products,
+  labourPrefill,
 }: {
   jobId: string;
   scheduledStart: Date | null;
   products: ProductOption[];
+  labourPrefill: LabourPrefill;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -106,8 +110,14 @@ export function CompletionWizard({
 
   const [materials, setMaterials] = useState<MaterialRow[]>([emptyMaterial()]);
   const [metresInstalled, setMetresInstalled] = useState("");
-  const [actualStart, setActualStart] = useState(toDatetimeLocal(scheduledStart));
-  const [actualEnd, setActualEnd] = useState(toDatetimeLocal(new Date()));
+  const [labourRows, setLabourRows] = useState<LabourEditorRow[]>(() =>
+    labourPrefill.rows.map((r) => ({ key: newLabourKey(), userId: r.userId, date: r.date, hours: String(r.hours), source: r.source }))
+  );
+  // Phase 3: with labour recorded, the start/finish default to blank and
+  // come from the first/last labour days on the server.
+  const hasPrefill = labourPrefill.rows.length > 0;
+  const [actualStart, setActualStart] = useState(hasPrefill ? "" : toDatetimeLocal(scheduledStart));
+  const [actualEnd, setActualEnd] = useState(hasPrefill ? "" : toDatetimeLocal(new Date()));
   const [completionNotes, setCompletionNotes] = useState("");
   const [rating, setRating] = useState(0);
   const [signatureBlob, setSignatureBlob] = useState<Blob | null>(null);
@@ -162,6 +172,17 @@ export function CompletionWizard({
       }
     }
 
+    for (const r of labourRows) {
+      if (!r.userId || !r.date || !(Number(r.hours) > 0) || Number(r.hours) > 24) {
+        setError("Every labour row needs an operative, a date and hours between 0 and 24 -- or remove the row.");
+        return;
+      }
+    }
+    if (new Set(labourRows.map((r) => `${r.userId}:${r.date}`)).size !== labourRows.length) {
+      setError("The same operative appears twice on one day -- combine them into one row.");
+      return;
+    }
+
     setUploading(true);
     try {
       // Photos and the signature upload straight from the browser to
@@ -196,6 +217,7 @@ export function CompletionWizard({
         satisfactionRating: rating > 0 ? rating : undefined,
         signatureUrl: uploadedSignature?.url,
         photos: uploadedPhotos.length > 0 ? uploadedPhotos : undefined,
+        labour: labourRows.length > 0 ? labourEditorRowsToInput(labourRows) : undefined,
       };
 
       startTransition(async () => {
@@ -285,6 +307,9 @@ export function CompletionWizard({
             <Input type="number" min="0" step="0.1" value={metresInstalled} onChange={(e) => setMetresInstalled(e.target.value)} />
           </div>
           <div />
+          {hasPrefill && (
+            <p className="text-xs text-muted-foreground sm:col-span-2">Leave Started / Finished blank to use the first and last labour days below.</p>
+          )}
           <div className="space-y-1.5">
             <Label>Started</Label>
             <Input type="datetime-local" value={actualStart} onChange={(e) => setActualStart(e.target.value)} />
@@ -293,6 +318,22 @@ export function CompletionWizard({
             <Label>Finished</Label>
             <Input type="datetime-local" value={actualEnd} onChange={(e) => setActualEnd(e.target.value)} />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Who worked and for how long</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <LabourEditor
+            rows={labourRows}
+            onChange={setLabourRows}
+            operatives={labourPrefill.operatives}
+            workingDayHours={labourPrefill.workingDayHours}
+            metres={metresInstalled ? Number(metresInstalled) : null}
+            bathrooms={labourPrefill.bathrooms}
+          />
         </CardContent>
       </Card>
 

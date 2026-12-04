@@ -10,6 +10,9 @@ import { formatGBP } from "@/lib/utils";
 import { getJob } from "@/services/job.service";
 import { getJobCrewView, isUserAssignedToJob } from "@/services/booking.service";
 import { CrewPanel } from "./crew-panel";
+import { LabourPanel } from "./labour-panel";
+import { countRoomVisits, getJobLabourSummary } from "@/services/labour.service";
+import { listOperatives } from "@/services/crew.service";
 import { listTakeoffs } from "@/services/takeoff.service";
 import { jobStatusLabels, jobStatusBadgeVariant, paymentStatusLabels } from "@/validators/job";
 import { applicationAreaLabels } from "@/validators/completion";
@@ -31,6 +34,11 @@ export default async function JobDetailPage({ params }: { params: { id: string }
   const showFinancials = canViewFinancials(user?.roles ?? []);
   const canEditCrew = hasAnyRole(user, ["ADMIN", "OFFICE"]) && job.status !== "COMPLETED" && job.status !== "CANCELLED";
   const crewView = await getJobCrewView(job.id);
+  const isCompleted = job.status === "COMPLETED";
+  const metres = job.metresInstalled != null ? Number(job.metresInstalled) : null;
+  const [labourSummary, bathrooms, operatives] = isCompleted
+    ? await Promise.all([getJobLabourSummary(job.id, metres), countRoomVisits(job.id), listOperatives()])
+    : [null, 0, []];
   const linkedTakeoffs = await listTakeoffs({ jobId: job.id });
 
   return (
@@ -102,6 +110,20 @@ export default async function JobDetailPage({ params }: { params: { id: string }
                     </p>
                   </div>
                 </div>
+
+                {labourSummary && (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Who worked and for how long</p>
+                    <LabourPanel
+                      jobId={job.id}
+                      summary={labourSummary}
+                      operatives={operatives}
+                      metres={metres}
+                      bathrooms={bathrooms}
+                      canEdit={hasAnyRole(user, ["ADMIN", "OFFICE"])}
+                    />
+                  </div>
+                )}
 
                 {job.completionNotes && (
                   <div>

@@ -108,7 +108,8 @@ model Organisation {
   staffAbsences           StaffAbsence[]
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
-  JobBooking              JobBooking[]
+  jobBookings             JobBooking[]
+  jobLabour               JobLabour[]
 }
 
 enum Role {
@@ -160,7 +161,8 @@ model User {
   // user holding TECHNICIAN; only active operatives count.
   isOperative Boolean        @default(false)
   absences    StaffAbsence[]
-  JobBooking  JobBooking[]
+  bookings    JobBooking[]
+  labour      JobLabour[]    @relation("JobLabourWorker")
 }
 
 model Permission {
@@ -676,6 +678,7 @@ model Job {
   roomVisits  RoomVisit[]
   takeoffs    Takeoff[]
   bookings    JobBooking[]
+  labour      JobLabour[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -736,6 +739,43 @@ model JobBooking {
   startTime      String?
   endTime        String?
   createdAt      DateTime     @default(now())
+
+  @@index([organisationId, date])
+  @@index([jobId])
+  @@index([userId, date])
+}
+
+enum LabourSource {
+  PLANNED // pre-filled from a booking at a full working day
+  MY_DAY // from the operative's Start/Finish on My day
+  MANUAL // typed or edited on the completion step / Edit labour
+}
+
+// Phase 3, section 3 -- who actually worked on a job, on which day, and for
+// how long. A man-day = hours / Organisation.workingDayHours. Recorded on
+// completion (pre-filled from bookings or My day), and live from My day:
+// Start creates a MY_DAY row with startedAt and hours 0, Finish sets
+// finishedAt and the hours. Rows with hours 0 count for nothing. Jobs
+// completed before Phase 3 have no rows -- "Labour not recorded" -- and are
+// left out of every man-day figure; nothing is ever back-filled here.
+model JobLabour {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  jobId          String
+  job            Job          @relation(fields: [jobId], references: [id])
+  userId         String
+  user           User         @relation("JobLabourWorker", fields: [userId], references: [id])
+  date           DateTime     @db.Date
+  hours          Decimal      @default(0) @db.Decimal(4, 2)
+  source         LabourSource @default(MANUAL)
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  note           String?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
 
   @@index([organisationId, date])
   @@index([jobId])

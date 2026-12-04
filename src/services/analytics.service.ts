@@ -299,25 +299,31 @@ export type TechnicianPerformance = { technicianId: string; name: string; jobsCo
 
 /**
  * Phase 3: a completed job counts once for EACH operative who worked it --
+ * everyone with recorded labour (JobLabour) where there is any, else
  * everyone booked on it (JobBooking) plus the lead -- not just the lead.
  */
 export async function technicianPerformance(): Promise<TechnicianPerformance[]> {
   const jobs = await db.job.findMany({
     where: {
       organisationId: ORG_ID, deletedAt: null, status: "COMPLETED",
-      OR: [{ technicianId: { not: null } }, { bookings: { some: { userId: { not: null } } } }],
+      OR: [{ technicianId: { not: null } }, { bookings: { some: { userId: { not: null } } } }, { labour: { some: { deletedAt: null } } }],
     },
     select: {
       technicianId: true, technician: { select: { name: true } }, satisfactionRating: true,
       bookings: { where: { userId: { not: null } }, select: { userId: true, user: { select: { name: true } } } },
+      labour: { where: { deletedAt: null, hours: { gt: 0 } }, select: { userId: true, user: { select: { name: true } } } },
     },
   });
 
   const byTech = new Map<string, { name: string; jobsCompleted: number; ratingSum: number; ratingCount: number }>();
   for (const j of jobs) {
     const workers = new Map<string, string>();
-    if (j.technicianId) workers.set(j.technicianId, j.technician?.name ?? "Unknown");
-    for (const b of j.bookings) if (b.userId) workers.set(b.userId, b.user?.name ?? "Unknown");
+    if (j.labour.length) {
+      for (const l of j.labour) workers.set(l.userId, l.user.name);
+    } else {
+      if (j.technicianId) workers.set(j.technicianId, j.technician?.name ?? "Unknown");
+      for (const b of j.bookings) if (b.userId) workers.set(b.userId, b.user?.name ?? "Unknown");
+    }
     for (const [id, name] of Array.from(workers.entries())) {
       const entry = byTech.get(id) ?? { name, jobsCompleted: 0, ratingSum: 0, ratingCount: 0 };
       entry.jobsCompleted += 1;
