@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Inbox, Users, FileText, Wrench, CalendarDays,
   Images, FolderOpen, Layers, Receipt, ShieldCheck, Megaphone, Sparkles, Search, Map, PoundSterling, Building2, FileBadge, Ruler,
-  Palmtree, Sun, ListTodo, Handshake,
+  Palmtree, Sun, ListTodo, Handshake, Target,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Role } from "@prisma/client";
@@ -66,6 +66,8 @@ export const navGroups: NavGroup[] = [
       { href: "/marketing", label: "Marketing", icon: Megaphone },
       // Phase 4A, section 3.
       { href: "/partners", label: "Partners", icon: Handshake },
+      // Phase 4B, section 3 -- commercial outreach board.
+      { href: "/outreach", label: "Outreach", icon: Target, roles: ["ADMIN", "OFFICE", "ESTIMATOR", "SALES", "READONLY"] },
       { href: "/insights", label: "Insights", icon: Sparkles },
       { href: "/search", label: "AI Search", icon: Search },
     ],

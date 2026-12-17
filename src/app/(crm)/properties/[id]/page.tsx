@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Plus, AlertTriangle } from "lucide-react";
+import { Plus, AlertTriangle, Target } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,6 +9,10 @@ import { getProperty, getPropertySummary } from "@/services/hotel-property.servi
 import { listRoomsForProperty } from "@/services/room.service";
 import { listHotelGroupOptions } from "@/services/hotel-group.service";
 import { listCustomers } from "@/services/customer.service";
+import { prospectForHotelProperty } from "@/services/prospect.service";
+import { prospectStageLabels } from "@/lib/outreach-rules";
+import { getCurrentUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { PropertyDetailPanel } from "./property-detail-panel";
 import { RoomGrid } from "./room-grid";
 
@@ -18,11 +22,15 @@ export default async function HotelPropertyPage({ params }: { params: { id: stri
   const property = await getProperty(params.id);
   if (!property) notFound();
 
-  const [summary, rooms, groups, customers] = await Promise.all([
+  const user = await getCurrentUser();
+  const [summary, rooms, groups, customers, prospect, canProspect] = await Promise.all([
     getPropertySummary(params.id),
     listRoomsForProperty(params.id),
     listHotelGroupOptions(),
     listCustomers(),
+    // Phase 4B -- a hotel with no customer yet can be worked as a prospect.
+    prospectForHotelProperty(params.id),
+    user ? can(user.roles, "prospects", "create") : Promise.resolve(false),
   ]);
 
   const priceFullBathGbp = property.priceFullBathGbp != null ? Number(property.priceFullBathGbp) : null;
@@ -44,9 +52,22 @@ export default async function HotelPropertyPage({ params }: { params: { id: stri
           </p>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
         </div>
-        <Button asChild>
-          <Link href={`/properties/${property.id}/rooms/new`}><Plus className="h-4 w-4" /> Add rooms</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {prospect ? (
+            <Button variant="outline" asChild>
+              <Link href={`/outreach/${prospect.id}`}><Target className="h-4 w-4" /> Prospect · {prospectStageLabels[prospect.stage]}</Link>
+            </Button>
+          ) : (
+            !property.customerId && canProspect && (
+              <Button variant="outline" asChild>
+                <Link href={`/outreach/new?hotelPropertyId=${property.id}`}><Target className="h-4 w-4" /> Create prospect</Link>
+              </Button>
+            )
+          )}
+          <Button asChild>
+            <Link href={`/properties/${property.id}/rooms/new`}><Plus className="h-4 w-4" /> Add rooms</Link>
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

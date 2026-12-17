@@ -34,7 +34,8 @@ export type FollowUpItem = {
   quoteId: string | null;
   jobId: string | null;
   referralPartnerId: string | null;
-  /** The record it is about (quote > job > enquiry > partner > customer). */
+  prospectId: string | null;
+  /** The record it is about (quote > job > enquiry > partner > prospect > customer). */
   link: FollowUpLink | null;
   /** Who it is about, for the row's sub-line. */
   who: string | null;
@@ -64,10 +65,11 @@ export type FollowUpInput = {
   quoteId?: string | null;
   jobId?: string | null;
   referralPartnerId?: string | null;
+  prospectId?: string | null;
   source?: FollowUpSource;
 };
 
-export type FollowUpRecordRef = { customerId?: string; enquiryId?: string; quoteId?: string; jobId?: string; referralPartnerId?: string };
+export type FollowUpRecordRef = { customerId?: string; enquiryId?: string; quoteId?: string; jobId?: string; referralPartnerId?: string; prospectId?: string };
 
 function dateOnly(d: IsoDate): Date {
   return new Date(`${d}T00:00:00.000Z`);
@@ -79,13 +81,15 @@ export function ukToday(): IsoDate {
 
 const followUpSelect = {
   id: true, dueDate: true, kind: true, title: true, note: true, source: true, assignedToId: true, completedAt: true, completedById: true,
-  outcome: true, snoozedFrom: true, createdAt: true, customerId: true, enquiryId: true, quoteId: true, jobId: true, referralPartnerId: true,
+  outcome: true, snoozedFrom: true, createdAt: true, customerId: true, enquiryId: true, quoteId: true, jobId: true, referralPartnerId: true, prospectId: true,
   assignedTo: { select: { name: true } },
   customer: { select: { id: true, name: true, phone: true } },
   enquiry: { select: { id: true, name: true, phone: true } },
   quote: { select: { id: true, quoteNumber: true, customer: { select: { name: true, phone: true } } } },
   job: { select: { id: true, jobNumber: true, customer: { select: { name: true, phone: true } } } },
   referralPartner: { select: { id: true, name: true, company: true, phone: true } },
+  // Phase 4B -- outreach calls ring the prospect's primary contact.
+  prospect: { select: { id: true, name: true, contacts: { where: { deletedAt: null }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1, select: { name: true, phone: true } } } },
 } satisfies Prisma.FollowUpSelect;
 
 type Row = Prisma.FollowUpGetPayload<{ select: typeof followUpSelect }>;
@@ -96,16 +100,20 @@ function toItem(r: Row, names: Map<string, string>): FollowUpItem {
   else if (r.job) link = { href: `/jobs/${r.job.id}`, label: `Job ${r.job.jobNumber}` };
   else if (r.enquiry) link = { href: `/enquiries/${r.enquiry.id}`, label: `Enquiry from ${r.enquiry.name}` };
   else if (r.referralPartner) link = { href: `/partners/${r.referralPartner.id}`, label: r.referralPartner.name };
+  else if (r.prospect) link = { href: `/outreach/${r.prospect.id}`, label: r.prospect.name };
   else if (r.customer) link = { href: `/customers/${r.customer.id}`, label: r.customer.name };
 
   // The phone of whoever the follow-up is about: a partner task calls the
   // partner, everything else the customer (or the enquirer, before there is one).
+  const prospectContact = r.prospect?.contacts[0] ?? null;
   const phone =
+    (r.source === "OUTREACH" ? prospectContact?.phone : null) ??
     (r.source === "PARTNER" ? r.referralPartner?.phone : null) ??
-    r.customer?.phone ?? r.quote?.customer.phone ?? r.job?.customer.phone ?? r.enquiry?.phone ?? r.referralPartner?.phone ?? null;
+    r.customer?.phone ?? r.quote?.customer.phone ?? r.job?.customer.phone ?? r.enquiry?.phone ?? r.referralPartner?.phone ?? prospectContact?.phone ?? null;
   const who =
+    (r.source === "OUTREACH" && r.prospect ? (prospectContact ? `${prospectContact.name} (${r.prospect.name})` : r.prospect.name) : null) ??
     (r.source === "PARTNER" ? r.referralPartner?.name : null) ??
-    r.customer?.name ?? r.quote?.customer.name ?? r.job?.customer.name ?? r.enquiry?.name ?? r.referralPartner?.name ?? null;
+    r.customer?.name ?? r.quote?.customer.name ?? r.job?.customer.name ?? r.enquiry?.name ?? r.referralPartner?.name ?? r.prospect?.name ?? null;
 
   return {
     id: r.id,
@@ -126,6 +134,7 @@ function toItem(r: Row, names: Map<string, string>): FollowUpItem {
     quoteId: r.quoteId,
     jobId: r.jobId,
     referralPartnerId: r.referralPartnerId,
+    prospectId: r.prospectId,
     link,
     who,
     phone,
@@ -170,6 +179,7 @@ export async function listOpenForRecord(ref: FollowUpRecordRef): Promise<FollowU
   if (ref.quoteId) or.push({ quoteId: ref.quoteId });
   if (ref.jobId) or.push({ jobId: ref.jobId });
   if (ref.referralPartnerId) or.push({ referralPartnerId: ref.referralPartnerId });
+  if (ref.prospectId) or.push({ prospectId: ref.prospectId });
   if (or.length === 0) return [];
   const rows = await db.followUp.findMany({ where: { ...openWhere, OR: or }, select: followUpSelect, orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }] });
   return toItems(rows);
@@ -226,6 +236,7 @@ export async function createFollowUp(input: FollowUpInput, actorId: string | nul
       quoteId: input.quoteId || null,
       jobId: input.jobId || null,
       referralPartnerId: input.referralPartnerId || null,
+      prospectId: input.prospectId || null,
       source: input.source ?? "MANUAL",
       createdById: actorId,
     },

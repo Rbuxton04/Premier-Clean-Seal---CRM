@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Plus, ChevronRight } from "lucide-react";
+import { Plus, ChevronRight, Target } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,6 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { formatGBP } from "@/lib/utils";
 import { getHotelGroup } from "@/services/hotel-group.service";
 import { listPropertiesByGroup, getGroupHeaderStats } from "@/services/hotel-property.service";
+import { prospectForHotelGroup } from "@/services/prospect.service";
+import { prospectStageLabels } from "@/lib/outreach-rules";
+import { getCurrentUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { SegmentedProgressBar } from "../../segmented-bar";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +27,12 @@ export default async function HotelGroupPage({ params }: { params: { id: string 
     getGroupHeaderStats(groupId),
   ]);
   const regions = Object.keys(propertiesByRegion);
+  // Phase 4B -- the group itself can be a prospect (head office / procurement).
+  const user = await getCurrentUser();
+  const [prospect, canProspect] = await Promise.all([
+    groupId ? prospectForHotelGroup(groupId) : Promise.resolve(null),
+    user ? can(user.roles, "prospects", "create") : Promise.resolve(false),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -32,9 +42,27 @@ export default async function HotelGroupPage({ params }: { params: { id: string 
           <h1 className="font-display text-2xl font-semibold tracking-tight">{isIndependent ? "Independent properties" : group!.name}</h1>
           <BrandSwoosh className="mt-1 h-2 w-40 text-brand-plum" />
         </div>
-        <Button asChild>
-          <Link href={`/properties/new${isIndependent ? "" : `?groupId=${params.id}`}`}><Plus className="h-4 w-4" /> Add property</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {prospect ? (
+            <Button variant="outline" asChild>
+              <Link href={`/outreach/${prospect.id}`}><Target className="h-4 w-4" /> Prospect · {prospectStageLabels[prospect.stage]}</Link>
+            </Button>
+          ) : (
+            groupId && canProspect && (
+              <Button variant="outline" asChild>
+                <Link href={`/outreach/new?hotelGroupId=${groupId}`}><Target className="h-4 w-4" /> Create prospect</Link>
+              </Button>
+            )
+          )}
+          {canProspect && (
+            <Button variant="outline" asChild>
+              <Link href="/outreach/add-hotels">Add hotels as prospects</Link>
+            </Button>
+          )}
+          <Button asChild>
+            <Link href={`/properties/new${isIndependent ? "" : `?groupId=${params.id}`}`}><Plus className="h-4 w-4" /> Add property</Link>
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

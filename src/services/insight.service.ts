@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { ORG_ID, getOrgSettings } from "@/lib/settings";
 import { isAiConfigured, getAiProvider } from "@/lib/ai";
 import { getCrewWeekStats } from "@/services/crew-metrics.service";
+import { getWeeklyOutreach } from "@/services/outreach-report.service";
+import type { WeeklyOutreachStats } from "@/lib/outreach-math";
 import { formatGBP } from "@/lib/utils";
 import {
   topColours,
@@ -102,10 +104,12 @@ type WeeklyDigest = {
   leadConversion: { totalEnquiries: number; conversionPct: number };
   /** Phase 3, section 4 -- crew figures for the period. Null if they couldn't be computed. */
   crew: { manDaysWorked: number; available: number; utilisation: number | null; poundsPerManDay: number | null; excluded: number } | null;
+  /** Phase 4B -- last full Monday-to-Sunday week of outreach. Null with no prospects yet, or if it couldn't be computed. */
+  outreach: ({ weekStart: string; weekEnd: string } & WeeklyOutreachStats & { targets: Partial<Record<string, number>> }) | null;
 };
 
 async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<WeeklyDigest> {
-  const [weekRevenue, revenueMonths, jobsCompletedThisWeek, colours, products, services, avgValue, repeatPct, techPerf, quickStats, conversion, crew] =
+  const [weekRevenue, revenueMonths, jobsCompletedThisWeek, colours, products, services, avgValue, repeatPct, techPerf, quickStats, conversion, crew, outreach] =
     await Promise.all([
       db.invoice.aggregate({ _sum: { amount: true }, where: { paidAt: { gte: periodStart }, customer: { organisationId: ORG_ID }, deletedAt: null } }),
       revenueByMonth(1),
@@ -119,6 +123,7 @@ async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<We
       getQuickStats(),
       leadConversion(),
       getCrewWeekStats(periodStart, periodEnd).catch(() => null),
+      getWeeklyOutreach(-1).catch(() => null),
     ]);
 
   return {
@@ -135,6 +140,15 @@ async function buildWeeklyDigest(periodStart: Date, periodEnd: Date): Promise<We
     crew: crew
       ? { manDaysWorked: crew.manDaysWorked, available: crew.available, utilisation: crew.utilisation, poundsPerManDay: crew.money.all.perManDay, excluded: crew.money.excluded }
       : null,
+    outreach:
+      outreach && outreach.anyProspects
+        ? {
+            weekStart: outreach.range.start,
+            weekEnd: outreach.range.end,
+            ...outreach.stats,
+            targets: Object.fromEntries(outreach.progress.filter((p) => p.target != null).map((p) => [p.key, p.target as number])),
+          }
+        : null,
   };
 }
 
@@ -157,6 +171,14 @@ function buildFallbackSummary(digest: WeeklyDigest): string {
       `Crew: ${c.manDaysWorked} man-days worked of ${c.available} available${c.utilisation != null ? ` (${c.utilisation}% utilisation)` : ""}` +
         `${c.poundsPerManDay != null ? `, ${formatGBP(c.poundsPerManDay)} per man-day` : ""}` +
         `${c.excluded ? ` (${c.excluded} completed job(s) without labour left out)` : ""}.`
+    );
+  }
+  if (digest.outreach) {
+    const o = digest.outreach;
+    const t = (k: string) => (o.targets[k] != null ? ` (target ${o.targets[k]})` : "");
+    lines.push(
+      `Outreach last week: ${o.emails} email(s)${t("emails")}, ${o.calls} call(s)${t("calls")}, ${o.conversations} conversation(s)${t("conversations")}, ` +
+        `${o.visits} site visit(s) booked${t("visits")}, ${o.converted} turned into an enquiry${t("converted")}; ${o.overdueFollowUps} outreach follow-up(s) overdue.`
     );
   }
   lines.push(`Repeat customer rate: ${digest.repeatCustomerPct}%. Average job value: ${formatGBP(digest.avgJobValue)}.`);

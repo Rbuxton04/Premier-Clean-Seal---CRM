@@ -118,6 +118,7 @@ model Organisation {
   leadSources             LeadSource[]
   referralPartners        ReferralPartner[]
   partnerActivities       PartnerActivity[]
+  prospects               Prospect[]
 
   // Phase 4A, section 3 -- Settings -> Lead sources: an ACTIVE partner with
   // no referral for this many days gets one "catch up" follow-up.
@@ -138,6 +139,17 @@ model Organisation {
   reviewSmsBody         String?
   reviewReminderEnabled Boolean         @default(false)
   reviewRequests        ReviewRequest[]
+
+  // Phase 4B, section 2 -- Settings -> Outreach: logging "Emailed" on a
+  // prospect creates a call follow-up this many working days later.
+  outreachCallAfterDays Int   @default(3)
+  // Phase 4B, section 3 -- Settings -> Outreach. Templates are copied into
+  // the owner's own email (never sent by the CRM): [{ key, name, subject,
+  // body }]; null = the built-in defaults in src/lib/outreach-templates.ts.
+  // Weekly targets are optional and blank by default: { emails?, calls?,
+  // conversations?, visits?, converted? }.
+  outreachTemplates     Json?
+  outreachWeeklyTargets Json?
 }
 
 enum Role {
@@ -193,6 +205,8 @@ model User {
   labour            JobLabour[]    @relation("JobLabourWorker")
   // Phase 4A, section 1
   followUpsAssigned FollowUp[]     @relation("FollowUpAssignee")
+  // Phase 4B, section 1
+  prospectsOwned    Prospect[]     @relation("ProspectOwner")
 }
 
 model Permission {
@@ -338,6 +352,7 @@ model Customer {
   hotelProperties HotelProperty[]
   takeoffs        Takeoff[]
   followUps       FollowUp[]
+  prospects       Prospect[]
 
   // Phase 4A, section 2 -- first-touch lead source: set from the customer's
   // first enquiry with a source, when still null. Never back-filled.
@@ -526,11 +541,17 @@ model Enquiry {
   referredByCustomer   Customer?        @relation("EnquiryReferredByCustomer", fields: [referredByCustomerId], references: [id])
   referrerName         String?
 
+  // Phase 4B, section 3 -- set when the enquiry was made from a prospect
+  // ("Convert to enquiry" / a booked site visit).
+  prospectId String?
+  prospect   Prospect? @relation(fields: [prospectId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([organisationId, leadSourceId])
   @@index([referralPartnerId])
+  @@index([prospectId])
   @@index([organisationId, stage, kanbanOrder])
   @@index([organisationId, sector])
 }
@@ -1531,6 +1552,7 @@ model HotelGroup {
   contactPhone   String?
   notes          String?
   properties     HotelProperty[]
+  prospects      Prospect[]
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -1598,8 +1620,9 @@ model HotelProperty {
 
   resealIntervalMonths Int @default(36)
 
-  notes String?
-  rooms Room[]
+  notes     String?
+  rooms     Room[]
+  prospects Prospect[]
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -2163,6 +2186,9 @@ model FollowUp {
   // Phase 4A, section 3.
   referralPartnerId String?
   referralPartner   ReferralPartner? @relation(fields: [referralPartnerId], references: [id])
+  // Phase 4B, section 2.
+  prospectId        String?
+  prospect          Prospect?        @relation(fields: [prospectId], references: [id])
   assignedToId      String?
   assignedTo        User?            @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
   source            FollowUpSource   @default(MANUAL)
@@ -2183,6 +2209,7 @@ model FollowUp {
   @@index([quoteId])
   @@index([jobId])
   @@index([referralPartnerId])
+  @@index([prospectId])
 }
 
 // ---------------------------------------------------------------------------
@@ -2262,6 +2289,7 @@ model ReferralPartner {
   enquiries      Enquiry[]
   followUps      FollowUp[]
   activities     PartnerActivity[]
+  prospects      Prospect[]
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   deletedAt      DateTime?
@@ -2293,4 +2321,143 @@ model PartnerActivity {
   deletedAt      DateTime?
 
   @@index([partnerId, occurredAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4B -- commercial outreach. A Prospect is an organisation being
+// worked towards becoming a customer (hotels, FMs, contractors...). Hotel
+// data is NOT duplicated: a hotel prospect links to its HotelProperty /
+// HotelGroup and the prospect page reads rooms and reseal info from there.
+// ---------------------------------------------------------------------------
+
+enum ProspectType {
+  HOTEL
+  HOTEL_GROUP
+  FACILITIES_MANAGER
+  MAIN_CONTRACTOR
+  LETTING_AGENT
+  HOUSING_PROVIDER
+  OFFICE_OR_PUBLIC_BUILDING
+  OTHER
+}
+
+enum ProspectStage {
+  TO_CONTACT
+  CONTACTED
+  IN_CONVERSATION
+  SITE_VISIT
+  QUOTED
+  WON
+  LOST
+  NOT_NOW
+}
+
+model Prospect {
+  id                   String             @id @default(cuid())
+  organisationId       String
+  organisation         Organisation       @relation(fields: [organisationId], references: [id])
+  name                 String
+  type                 ProspectType       @default(OTHER)
+  stage                ProspectStage      @default(TO_CONTACT)
+  town                 String?
+  region               String?
+  postcode             String?
+  website              String?
+  hotelPropertyId      String?
+  hotelProperty        HotelProperty?     @relation(fields: [hotelPropertyId], references: [id])
+  hotelGroupId         String?
+  hotelGroup           HotelGroup?        @relation(fields: [hotelGroupId], references: [id])
+  customerId           String?
+  customer             Customer?          @relation(fields: [customerId], references: [id])
+  referralPartnerId    String?
+  referralPartner      ReferralPartner?   @relation(fields: [referralPartnerId], references: [id])
+  estimatedAnnualValue Decimal?           @db.Decimal(12, 2)
+  rooms                Int?
+  // Free text: "LinkedIn", "drive-by", "list", "CSV import"...
+  source               String?
+  notes                String?
+  nextActionDate       DateTime?          @db.Date
+  // Set with stage NOT_NOW: the prospect is off the active board until then.
+  notNowUntil          DateTime?          @db.Date
+  lostReason           String?
+  ownerId              String?
+  owner                User?              @relation("ProspectOwner", fields: [ownerId], references: [id])
+  contacts             ProspectContact[]
+  activities           ProspectActivity[]
+  followUps            FollowUp[]
+  enquiries            Enquiry[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  deletedAt            DateTime?
+
+  @@index([organisationId, stage])
+  @@index([organisationId, nextActionDate])
+  @@index([hotelPropertyId])
+  @@index([hotelGroupId])
+  @@index([customerId])
+}
+
+// Business contact details only (name, role, work email, work phone).
+// "Delete contact" scrubs the personal fields and soft-deletes the row --
+// see eraseProspectContact in prospect.service.ts.
+model ProspectContact {
+  id         String             @id @default(cuid())
+  prospectId String
+  prospect   Prospect           @relation(fields: [prospectId], references: [id])
+  name       String
+  role       String?
+  email      String?
+  phone      String?
+  isPrimary  Boolean            @default(false)
+  notes      String?
+  activities ProspectActivity[]
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  deletedAt  DateTime?
+
+  @@index([prospectId])
+}
+
+enum ProspectActivityKind {
+  EMAIL_SENT
+  CALL
+  VOICEMAIL
+  MEETING
+  SITE_VISIT
+  LINKEDIN
+  LETTER
+  NOTE
+  // Written by the app on every stage move (fromStage -> toStage), so the
+  // timeline and the outreach funnel can see how far a prospect got.
+  STAGE_CHANGE
+}
+
+enum ProspectOutcome {
+  NO_ANSWER
+  SPOKE
+  INTERESTED
+  NOT_INTERESTED
+  CALL_BACK
+  SEND_INFO
+  BOOKED_VISIT
+}
+
+model ProspectActivity {
+  id          String               @id @default(cuid())
+  prospectId  String
+  prospect    Prospect             @relation(fields: [prospectId], references: [id])
+  contactId   String?
+  contact     ProspectContact?     @relation(fields: [contactId], references: [id])
+  kind        ProspectActivityKind
+  outcome     ProspectOutcome?
+  summary     String?
+  fromStage   ProspectStage?
+  toStage     ProspectStage?
+  occurredAt  DateTime             @default(now())
+  // Plain scalar (no relation) -- same convention as Job.deletedById.
+  createdById String?
+  createdAt   DateTime             @default(now())
+
+  @@index([prospectId, occurredAt])
+  @@index([kind, occurredAt])
 }

@@ -88,6 +88,11 @@ backup you can trust.
    steps have run for each quote, when, and any error),
    `reviewRequests` (Phase 4A, section 5 -- one Google review request per
    job: channel, when sent, clicked and reminded, and its link token),
+   `prospects` (Phase 4B -- commercial outreach prospects, including
+   soft-deleted ones), `prospectContacts` (their business contacts,
+   including erased ones -- an erased contact's personal fields are
+   already overwritten), `prospectActivities` (each prospect's timeline:
+   emails, calls, meetings, notes and stage changes),
    ...), each an array of the rows Prisma would
    return from `findMany()` — plus one special key, `customerTags` (see
    below). Restore `takeoffs` before `takeoffFiles` before `takeoffItems`
@@ -120,7 +125,15 @@ backup you can trust.
    restore it after all three.
    `followUps` references `organisations` and, optionally, `customers`,
    `enquiries`, `quotes`, `jobs`, `referralPartners` and `users`
-   (assignee) -- restore it after all of those.
+   (assignee) -- restore it after all of those, and after `prospects`
+   (Phase 4B: an optional `prospectId`).
+   `prospects` references `organisations` and, optionally, `hotelProperties`,
+   `hotelGroups`, `customers`, `referralPartners` and `users` (owner) --
+   restore it after all of those, and before `enquiries` (which now carry an
+   optional `prospectId`; or restore that column as null and update it
+   afterwards). `prospectContacts` references `prospects`;
+   `prospectActivities` references `prospects` and, optionally,
+   `prospectContacts` -- restore contacts, then activities.
 4. To actually restore into a scratch database: spin up a throwaway Postgres
    (e.g. a local Docker container or a new free Render Postgres) — confirm
    its URL points to localhost/a disposable instance, never a real

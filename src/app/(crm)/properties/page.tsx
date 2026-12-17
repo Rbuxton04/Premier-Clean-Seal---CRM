@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Building2, CalendarClock, ChevronRight } from "lucide-react";
+import { Plus, Building2, CalendarClock, ChevronRight, Target } from "lucide-react";
 import { BrandSwoosh } from "@/components/shell/brand-swoosh";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +31,10 @@ export default async function PropertiesPage() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" asChild>
             <Link href="/properties/due"><CalendarClock className="h-4 w-4" /> Reseal due</Link>
+          </Button>
+          {/* Phase 4B -- bulk-add the hotels with no customer and no prospect yet. */}
+          <Button variant="outline" asChild>
+            <Link href="/outreach/add-hotels"><Target className="h-4 w-4" /> Add hotels as prospects</Link>
           </Button>
           <Button variant="outline" asChild>
             <Link href="/properties/groups/new"><Plus className="h-4 w-4" /> New group</Link>

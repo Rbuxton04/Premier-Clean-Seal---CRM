@@ -36,6 +36,8 @@ import { can, hasAnyRole } from "@/lib/permissions";
 import { getSnoozeOptions, listAssignees, listDueToday } from "@/services/follow-up.service";
 import { FollowUpsCard } from "./follow-ups-card";
 import { WorkSourceDashboardCard } from "@/components/work-source/work-source-report";
+import { OutreachWeekCard } from "./outreach-week-card";
+import { getWeeklyOutreach } from "@/services/outreach-report.service";
 
 export const dynamic = "force-dynamic";
 
@@ -152,6 +154,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       : null;
   // Phase 4A, section 6 -- compact "Where work comes from" (links to the Insights report).
   const showWorkSource = dbOnline && me ? await can(me.roles, "insights", "read").catch(() => false) : false;
+  // Phase 4B, section 3 -- only once there is at least one prospect, so it doesn't sit empty before outreach starts.
+  const outreachWeek =
+    dbOnline && me && (await can(me.roles, "prospects", "read").catch(() => false))
+      ? await getWeeklyOutreach().then((w) => (w.anyProspects ? w : null)).catch((err) => { console.error("Outreach card failed:", err); return null; })
+      : null;
   const crewMetrics = dbOnline
     ? await getCrewMetrics(sectorFilter ?? undefined).catch((err) => { console.error("Crew metrics failed:", err); return null; })
     : null;
@@ -199,6 +206,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       </div>
 
       {sectorSplit && <SectorSplitCard report={sectorSplit} />}
+
+      {outreachWeek && <OutreachWeekCard data={outreachWeek} />}
 
       {crewMetrics && <CrewCard metrics={crewMetrics} />}
 

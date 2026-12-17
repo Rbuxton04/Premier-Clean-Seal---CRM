@@ -30,7 +30,9 @@ export type Resource =
   | "finance"
   // Phase 4A -- the shared follow-up list, and referral partners.
   | "followUps"
-  | "partners";
+  | "partners"
+  // Phase 4B -- commercial outreach (prospects, contacts, activities).
+  | "prospects";
 
 /**
  * Sensible defaults baked into code, per the M12 brief — ADMIN always has
@@ -68,6 +70,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     finance: ["read"],
     followUps: ["read", "create", "update", "delete"],
     partners: ["read", "create", "update", "delete"],
+    prospects: ["read", "create", "update", "delete"],
   },
   ESTIMATOR: {
     customers: ["read", "create", "update"],
@@ -90,6 +93,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     search: ["read"],
     followUps: ["read", "create", "update"],
     partners: ["read"],
+    prospects: ["read"],
   },
   SALES: {
     customers: ["read", "create", "update"],
@@ -101,6 +105,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     portal: ["read", "create"],
     followUps: ["read", "create", "update"],
     partners: ["read", "create", "update"],
+    prospects: ["read", "create", "update"],
   },
   TECHNICIAN: {
     jobs: ["read", "update"], // scoped to assigned jobs only — enforced in job.service/page, not here
@@ -136,6 +141,7 @@ export const DEFAULT_PERMISSIONS: Record<Role, Partial<Record<Resource, Action[]
     portal: ["read"],
     followUps: ["read"],
     partners: ["read"],
+    prospects: ["read"],
   },
   // Read-only and finance-scoped: no entry for any other resource, so
   // every other can() check (customers, jobs, quotes, marketing, staff,

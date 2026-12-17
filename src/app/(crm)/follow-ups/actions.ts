@@ -8,13 +8,14 @@ import { completeFollowUpSchema, editFollowUpSchema, followUpSchema, snoozeFollo
 import {
   completeFollowUp, createFollowUp, deleteFollowUp, getFollowUp, reopenFollowUp, snoozeFollowUp, updateFollowUp, type FollowUpItem,
 } from "@/services/follow-up.service";
+import { refreshProspectNextAction } from "@/services/prospect.service";
 
 // Phase 4A, section 1 -- every follow-up mutation. Desk roles manage
 // everyone's; technician-only users can only act on their own.
 
 export type FollowUpActionResult = { ok: boolean; message: string };
 
-function revalidateFor(item: { customerId?: string | null; enquiryId?: string | null; quoteId?: string | null; jobId?: string | null; referralPartnerId?: string | null }) {
+async function revalidateFor(item: { customerId?: string | null; enquiryId?: string | null; quoteId?: string | null; jobId?: string | null; referralPartnerId?: string | null; prospectId?: string | null }): Promise<void> {
   revalidatePath("/follow-ups");
   revalidatePath("/dashboard");
   revalidatePath("/my-day");
@@ -23,6 +24,12 @@ function revalidateFor(item: { customerId?: string | null; enquiryId?: string | 
   if (item.quoteId) revalidatePath(`/quotes/${item.quoteId}`);
   if (item.jobId) revalidatePath(`/jobs/${item.jobId}`);
   if (item.referralPartnerId) revalidatePath(`/partners/${item.referralPartnerId}`);
+  // Phase 4B -- a prospect's next action date follows its earliest open follow-up.
+  if (item.prospectId) {
+    await refreshProspectNextAction(item.prospectId);
+    revalidatePath("/outreach");
+    revalidatePath(`/outreach/${item.prospectId}`);
+  }
 }
 
 async function loadForChange(id: string): Promise<{ user: CurrentUser; item: FollowUpItem } | FollowUpActionResult> {
@@ -45,7 +52,7 @@ export async function createFollowUpAction(input: unknown): Promise<FollowUpActi
   const { id } = await createFollowUp({ ...parsed.data, source: "MANUAL" }, user.id);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "CREATE", resource: "followUp", resourceId: id, after: parsed.data, ip });
-  revalidateFor(parsed.data);
+  await revalidateFor(parsed.data);
   return { ok: true, message: "Follow-up added" };
 }
 
@@ -61,7 +68,7 @@ export async function editFollowUpAction(id: string, input: unknown): Promise<Fo
     userId, action: "UPDATE", resource: "followUp", resourceId: id,
     before: { dueDate: item.dueDate, kind: item.kind, title: item.title, note: item.note, assignedToId: item.assignedToId }, after: parsed.data, ip,
   });
-  revalidateFor(item);
+  await revalidateFor(item);
   return { ok: true, message: "Saved" };
 }
 
@@ -73,7 +80,7 @@ export async function completeFollowUpAction(input: unknown): Promise<FollowUpAc
   await completeFollowUp(parsed.data.id, loaded.user.id, parsed.data.outcome);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "COMPLETE", resource: "followUp", resourceId: parsed.data.id, after: { outcome: parsed.data.outcome }, ip });
-  revalidateFor(loaded.item);
+  await revalidateFor(loaded.item);
   return { ok: true, message: "Done" };
 }
 
@@ -83,7 +90,7 @@ export async function reopenFollowUpAction(id: string): Promise<FollowUpActionRe
   await reopenFollowUp(id);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "REOPEN", resource: "followUp", resourceId: id, ip });
-  revalidateFor(loaded.item);
+  await revalidateFor(loaded.item);
   return { ok: true, message: "Reopened" };
 }
 
@@ -95,7 +102,7 @@ export async function snoozeFollowUpAction(input: unknown): Promise<FollowUpActi
   const { from, to } = await snoozeFollowUp(parsed.data.id, parsed.data.to);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "SNOOZE", resource: "followUp", resourceId: parsed.data.id, before: { dueDate: from }, after: { dueDate: to }, ip });
-  revalidateFor(loaded.item);
+  await revalidateFor(loaded.item);
   return { ok: true, message: `Snoozed to ${new Date(`${to}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}` };
 }
 
@@ -108,6 +115,6 @@ export async function deleteFollowUpAction(id: string): Promise<FollowUpActionRe
   await deleteFollowUp(id);
   const { userId, ip } = await actorContext();
   await writeAudit({ userId, action: "DELETE", resource: "followUp", resourceId: id, before: { title: loaded.item.title, dueDate: loaded.item.dueDate }, ip });
-  revalidateFor(loaded.item);
+  await revalidateFor(loaded.item);
   return { ok: true, message: "Deleted" };
 }

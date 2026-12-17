@@ -38,6 +38,7 @@ export const followUpSchema = z.object({
   quoteId: optionalId,
   jobId: optionalId,
   referralPartnerId: optionalId,
+  prospectId: optionalId,
 });
 export type FollowUpFormInput = z.infer<typeof followUpSchema>;
 

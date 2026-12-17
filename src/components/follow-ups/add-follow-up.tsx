@@ -13,7 +13,7 @@ import { createFollowUpAction } from "@/app/(crm)/follow-ups/actions";
 // Phase 4A, section 1 -- "Add follow-up" on customer, enquiry, quote, job and
 // partner pages (and the /follow-ups page itself, with no record link).
 
-export type FollowUpLinks = { customerId?: string | null; enquiryId?: string | null; quoteId?: string | null; jobId?: string | null; referralPartnerId?: string | null };
+export type FollowUpLinks = { customerId?: string | null; enquiryId?: string | null; quoteId?: string | null; jobId?: string | null; referralPartnerId?: string | null; prospectId?: string | null };
 
 export function AddFollowUp({
   links = {},
