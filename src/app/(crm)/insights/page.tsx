@@ -18,6 +18,7 @@ import { getOperativeTable } from "@/services/crew-metrics.service";
 import type { OperativeRow } from "@/lib/crew-metrics";
 import { TopPartnersCard } from "@/components/partners/top-partners-card";
 import { WorkSourceReport } from "@/components/work-source/work-source-report";
+import { OutreachReport } from "@/components/outreach/outreach-report";
 import { workPeriods, type WorkPeriod } from "@/lib/work-source-math";
 
 export const dynamic = "force-dynamic";
@@ -134,6 +135,9 @@ export default async function InsightsPage({ searchParams }: { searchParams: { c
           )}
 
           <WorkSourceReport period={workPeriod} sector={sectorFilter ?? undefined} basePath="/insights" />
+
+          {/* Phase 4B, section 5 -- same period as "Where work comes from". */}
+          <OutreachReport period={workPeriod} sector={sectorFilter ?? undefined} />
 
           <TopPartnersCard sector={sectorFilter ?? undefined} />
 

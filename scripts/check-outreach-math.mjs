@@ -3,7 +3,7 @@
 // Monday-to-Sunday weeks, what counts as an email / call / conversation /
 // visit booked / converted, and progress against optional targets.
 // Run with: node --experimental-strip-types scripts/check-outreach-math.mjs
-import { weekRange, weeklyOutreachStats, targetProgress, addDaysYmd } from "../src/lib/outreach-math.ts";
+import { weekRange, weeklyOutreachStats, targetProgress, addDaysYmd, furthestStep, outreachFunnel, funnelByType, tenderStats } from "../src/lib/outreach-math.ts";
 
 let failed = false;
 function check(label, condition, detail) {
@@ -67,6 +67,51 @@ check("calls 5 of 5 -> met", by.calls.pct === 100 && by.calls.met === true, JSON
 check("visits 2 of 1 -> bar capped at 100, met", by.visits.pct === 100 && by.visits.met === true, JSON.stringify(by.visits));
 check("no target -> no bar, never 'met'", by.conversations.pct === null && by.conversations.met === false, JSON.stringify(by.conversations));
 check("five figures in a fixed order", eq(prog.map((p) => p.key), ["emails", "calls", "conversations", "visits", "converted"]));
+
+console.log("Funnel (cohort: first contacted in the period)");
+const P = (id, over) => ({ id, type: "HOTEL", firstContact: "2026-10-01", stagesReached: ["CONTACTED"], wonDate: null, hadConversation: false, hadSiteVisit: false, quotes: [], estimatedAnnualValue: null, ...over });
+const prospects = [
+  P("a", {}),                                                                                   // contacted only
+  P("b", { hadConversation: true }),                                                            // conversation (logged, never moved)
+  P("c", { stagesReached: ["CONTACTED", "IN_CONVERSATION", "SITE_VISIT", "LOST"] }),           // visit, then lost
+  P("d", { type: "FACILITIES_MANAGER", stagesReached: ["SITE_VISIT"], quotes: [{ sent: true, won: false, total: 4000 }] }), // quoted (quote sent)
+  P("e", { type: "FACILITIES_MANAGER", stagesReached: ["WON"], wonDate: "2026-11-15", firstContact: "2026-10-01", quotes: [{ sent: true, won: true, total: 9000 }, { sent: true, won: false, total: 1000 }] }), // won 45 days
+  P("f", { stagesReached: ["QUOTED", "WON"], wonDate: "2026-10-31", firstContact: "2026-10-16", estimatedAnnualValue: 6000 }), // won, no quote -> estimate; 15 days
+  P("g", { quotes: [{ sent: true, won: true, total: 2500 }] }),                                 // won via quote, never marked won (no days)
+  P("h", { firstContact: "2026-05-01", stagesReached: ["WON"], wonDate: "2026-06-01", quotes: [{ sent: true, won: true, total: 99999 }] }), // contacted BEFORE the period
+  P("i", { firstContact: null, stagesReached: ["TO_CONTACT"] }),                                // never contacted
+];
+check("furthest: contacted 0, conversation 1, visit-then-lost 2, quote sent 3, won 4", JSON.stringify(["a", "b", "c", "d", "e"].map((id) => furthestStep(prospects.find((p) => p.id === id)))) === "[0,1,2,3,4]");
+const fun = outreachFunnel(prospects, { from: "2026-09-01", to: "2026-12-17" });
+// Hand count, cohort a-g (h before the period, i never contacted) = 7:
+//   contacted 7; conversation b,c,d,e,f,g = 6; site visit c,d,e,f,g = 5; quoted d,e,f,g = 4; won e,f,g = 3.
+//   value = 9000 (e) + 2500 (g) + 6000 estimate (f) = 17500, of which 6000 estimated.
+//   days to won: e 45, f 15 -> 30.0 (g has no won date, h outside).
+check("counts 7 / 6 / 5 / 4 / 3", JSON.stringify(fun.counts) === JSON.stringify({ contacted: 7, conversation: 6, siteVisit: 5, quoted: 4, won: 3 }), JSON.stringify(fun.counts));
+check("step rates 85.7% / 83.3% / 80% / 75%", JSON.stringify(fun.stepRates) === JSON.stringify({ contacted: null, conversation: 85.7, siteVisit: 83.3, quoted: 80, won: 75 }), JSON.stringify(fun.stepRates));
+check("overall 3 of 7 = 42.9%", fun.overallRate === 42.9, String(fun.overallRate));
+check("value won GBP 17,500 (GBP 6,000 of it estimated)", fun.valueWon === 17500 && fun.valueWonEstimated === 6000, JSON.stringify(fun));
+check("average days to won 30 (from 2 prospects)", fun.avgDaysToWon === 30 && fun.avgDaysToWonCount === 2, JSON.stringify(fun));
+check("empty period -> zeros and null rates", (() => { const z = outreachFunnel(prospects, { from: "2027-01-01", to: "2027-01-31" }); return z.counts.contacted === 0 && z.overallRate === null && z.avgDaysToWon === null; })());
+check("'all time' includes h", outreachFunnel(prospects, { from: null, to: "2026-12-17" }).counts.won === 4);
+const byType = funnelByType(prospects, { from: "2026-09-01", to: "2026-12-17" });
+check("by type: Hotel 5 contacted / 2 won, FM 2 / 1", byType.map((r) => `${r.type}:${r.funnel.counts.contacted}/${r.funnel.counts.won}`).join(",") === "HOTEL:5/2,FACILITIES_MANAGER:2/1", byType.map((r) => `${r.type}:${r.funnel.counts.contacted}/${r.funnel.counts.won}`).join(","));
+
+console.log("Tenders");
+const T = (over) => ({ submittedDate: "2026-11-01", dueDate: "2026-11-01", won: false, lost: false, wonValue: 0, ...over });
+const ts = tenderStats([
+  T({ won: true, wonValue: 30000 }),
+  T({ won: true, wonValue: 12500.5 }),
+  T({ lost: true }),
+  T({}),                                                  // submitted, waiting
+  T({ submittedDate: "2026-06-01" }),                     // submitted before the period
+  T({ submittedDate: null, dueDate: "2026-12-01" }),      // missed
+  T({ submittedDate: null, dueDate: "2026-12-30" }),      // not due yet -- not missed, outside range anyway
+], { from: "2026-09-01", to: "2026-12-17" }, "2026-12-17");
+check("submitted 4, won 2, lost 1, pending 1", ts.submitted === 4 && ts.won === 2 && ts.lost === 1 && ts.pending === 1, JSON.stringify(ts));
+check("win rate = won / decided = 2 / 3 = 66.7%", ts.winRate === 66.7, String(ts.winRate));
+check("value GBP 42,500.50", ts.value === 42500.5, String(ts.value));
+check("missed 1 (deadline passed, never submitted)", ts.missed === 1, String(ts.missed));
 
 if (failed) {
   console.log("\nSome checks FAILED");

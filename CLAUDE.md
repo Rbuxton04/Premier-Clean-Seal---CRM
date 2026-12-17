@@ -311,3 +311,32 @@ history; no git tags mark milestones):
   are deliberately unfiltered. Pure modules: `follow-up-math.ts`,
   `lead-source.ts`, `quote-follow-up-math.ts`, `review-math.ts`,
   `work-source-math.ts`, each with a `check-*.mjs`.
+- **Phase 4B (commercial outreach and tenders)**: `Prospect` (hotels, FMs,
+  contractors...; links to a `HotelProperty`/`HotelGroup`/`Customer`/
+  `ReferralPartner`, never duplicating them), `ProspectContact` (business
+  details only; "Delete contact" erases the personal fields, activity
+  summaries and follow-up titles) and `ProspectActivity` (every email,
+  call, meeting, note and stage change). The email -> call rhythm is one
+  pure function (`outreach-rules.ts`): logging an email creates a CALL
+  `FollowUp` (`FollowUp.prospectId`, source OUTREACH) N working days later
+  (Settings -> Outreach, default 3) and sets `Prospect.nextActionDate`;
+  call outcomes give the next follow-up and *suggest* a stage (only a
+  booked visit moves it). NOT_NOW hides a prospect until `notNowUntil`;
+  the `quote-follow-ups` cron brings it back. `/outreach` board + list +
+  CSV export, prospect page (quick log, templates copied or opened as
+  mailto -- the CRM never emails prospects), convert to a commercial "Our
+  outreach" enquiry (`Enquiry.prospectId`), hotel "Create prospect" and
+  bulk add (advisory lock, no duplicates), CSV import with a duplicate check
+  (`prospect-import.ts`), dashboard "Outreach this week" + optional weekly
+  targets (`Organisation.outreachWeeklyTargets`) and last week's numbers in
+  the Monday insight report. Tenders: `Enquiry.isTender/tenderDueAt/
+  tenderSubmittedAt/tenderReference/tenderPortal`, auto-on for the TENDER
+  lead source, one "Prepare tender" `FollowUp` (source TENDER) 5 working
+  days before, live 7-day/2-day alerts in `alerts.service.ts`, dashboard
+  "Tenders due", board badge + Tenders filter; "Mark submitted" stops it
+  all. Insights: outreach funnel (cohort = first contacted in the period),
+  by prospect type, days to won, tender win rate (`outreach-math.ts`).
+  `/outreach` and the funnel ignore the sector switch (all commercial);
+  tenders follow it. New `prospects` permission resource. Pure modules:
+  `outreach-rules.ts`, `outreach-templates.ts`, `prospect-import.ts`,
+  `outreach-math.ts`, `tender-math.ts`, each with a `check-*.mjs`.
