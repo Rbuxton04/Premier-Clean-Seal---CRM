@@ -16,7 +16,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
-import { Camera, Clock, Video } from "lucide-react";
+import { Camera, Clock, Gavel, Video } from "lucide-react";
 import { cn, formatGBP } from "@/lib/utils";
 import { enquiryStages, enquiryStageLabels, priorityDotClass } from "@/validators/enquiry";
 import type { EnquiryCardItem } from "@/services/enquiry.service";
@@ -56,6 +56,27 @@ function EnquiryCard({ enquiry }: { enquiry: EnquiryCardItem }) {
           <SourceBadge source={enquiry.leadSource} partner={enquiry.referralPartner} referrerName={enquiry.referrerName} linkPartner={false} />
         </div>
         {enquiry.company && <p className="text-xs text-muted-foreground">{enquiry.company}</p>}
+        {enquiry.isTender && (
+          // Phase 4B, section 4 -- tender badge with the deadline; red under 2 days, bold when overdue.
+          <p
+            className={cn(
+              "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
+              enquiry.tender?.submitted
+                ? "border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-300"
+                : enquiry.tender?.urgent
+                  ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                  : "border-brand-plum/30 text-brand-plum",
+              enquiry.tender?.overdue && "font-bold",
+            )}
+          >
+            <Gavel className="h-3 w-3" aria-hidden /> Tender
+            {enquiry.tender && (
+              <span>
+                · {enquiry.tender.submitted ? "submitted" : `${new Date(`${enquiry.tender.dueDate}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} · ${enquiry.tender.countdown.replace(/^Due /, "")}`}
+              </span>
+            )}
+          </p>
+        )}
 
         {enquiry.files.length > 0 ? (
           <div className="mt-2 flex gap-1">

@@ -140,3 +140,18 @@ export const enquirySourceSchema = z.object({
   referredByCustomerId: optionalId,
   referrerName: z.string().trim().max(120).optional().nullable().transform((v) => v || null),
 });
+
+// Phase 4B, section 4 -- the Tender panel on a commercial enquiry.
+const tenderText = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => v || null);
+export const tenderSchema = z
+  .object({
+    isTender: z.boolean(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.").optional().nullable().or(z.literal("")).transform((v) => v || null),
+    dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 12:00.").optional().nullable().or(z.literal("")).transform((v) => v || null),
+    reference: tenderText(120),
+    portal: tenderText(200),
+  })
+  .refine((v) => !v.isTender || v.dueDate != null, { message: "Enter the tender's due date.", path: ["dueDate"] });
+export type TenderInput = z.infer<typeof tenderSchema>;
+
+export const tenderSubmitSchema = z.object({ stage: z.enum(["QUOTED", "WAITING_DECISION"]) });

@@ -5,6 +5,7 @@ import { getSectorFilter } from "@/lib/sector-filter";
 import { db } from "@/lib/db";
 import { ORG_ID } from "@/lib/settings";
 import { enquiryStageLabels } from "@/validators/enquiry";
+import { dateToUkWallTime } from "@/lib/crew-booking";
 
 // Phase 4A, section 2 -- enquiries as CSV, with where each came from
 // (source, partner, referring customer, the tradesperson's name as given).
@@ -26,6 +27,7 @@ export async function GET(): Promise<NextResponse> {
     where: { organisationId: ORG_ID, ...(sector ? { sector } : {}) },
     select: {
       createdAt: true, name: true, company: true, postcode: true, sector: true, stage: true, estimatedValue: true, referrerName: true,
+      isTender: true, tenderDueAt: true, tenderSubmittedAt: true, tenderReference: true, tenderPortal: true,
       leadSource: { select: { name: true, kind: true } },
       referralPartner: { select: { name: true, company: true } },
       referredByCustomer: { select: { name: true } },
@@ -33,7 +35,7 @@ export async function GET(): Promise<NextResponse> {
     },
     orderBy: { createdAt: "desc" },
   });
-  const headers = ["Date", "Name", "Company", "Postcode", "Sector", "Stage", "Estimated value", "Lead source", "Source kind", "Referral partner", "Referred by customer", "Tradesperson (as given)", "Customer record"];
+  const headers = ["Date", "Name", "Company", "Postcode", "Sector", "Stage", "Estimated value", "Lead source", "Source kind", "Referral partner", "Referred by customer", "Tradesperson (as given)", "Customer record", "Tender", "Tender due", "Tender reference", "Tender portal", "Tender submitted"];
   const body = rows.map((r) => [
     r.createdAt.toLocaleDateString("en-GB"),
     r.name,
@@ -48,6 +50,11 @@ export async function GET(): Promise<NextResponse> {
     r.referredByCustomer?.name ?? "",
     r.referrerName ?? "",
     r.customer?.name ?? "",
+    r.isTender ? "Yes" : "",
+    r.tenderDueAt ? `${dateToUkWallTime(r.tenderDueAt).date} ${dateToUkWallTime(r.tenderDueAt).time}` : "",
+    r.tenderReference ?? "",
+    r.tenderPortal ?? "",
+    r.tenderSubmittedAt ? dateToUkWallTime(r.tenderSubmittedAt).date : "",
   ]);
   const csv = [headers, ...body].map((row) => row.map(csvEscape).join(",")).join("\r\n");
   return new NextResponse(csv, {

@@ -21,6 +21,9 @@ import { LinkToCustomerButton, ConvertToCustomerButton } from "./enquiry-convert
 import { RecordFollowUps } from "@/components/follow-ups/record-follow-ups";
 import { SourceBadge } from "@/components/source-badge";
 import { SourcePanel } from "./source-panel";
+import { TenderPanel } from "./tender-panel";
+import { getTenderPrepDate, tenderItemFor } from "@/services/tender.service";
+import { dateToUkWallTime } from "@/lib/crew-booking";
 import { listLeadSourceOptions } from "@/services/lead-source.service";
 import { listPartnerOptions } from "@/services/partner.service";
 import { listCustomers } from "@/services/customer.service";
@@ -46,6 +49,10 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
   ]);
   const canEditSource = hasAnyRole(user, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES"]);
   const canAddPartner = user ? await can(user.roles, "partners", "create") : false;
+  // Phase 4B, section 4 -- tender countdown and the open "Prepare tender" follow-up.
+  const tender = tenderItemFor({ ...enquiry, customer: enquiry.customer ? { name: enquiry.customer.name, company: null } : null });
+  const prepDate = enquiry.isTender ? await getTenderPrepDate(enquiry.id) : null;
+  const showTender = enquiry.sector === "COMMERCIAL" || enquiry.isTender;
   const aiConfigured = isAiConfigured();
   const photosAvailable = isSupabaseStorageConfigured();
 
@@ -156,6 +163,28 @@ export default async function EnquiryDetailPage({ params }: { params: { id: stri
               />
             </CardContent>
           </Card>
+
+          {showTender && (
+            <Card id="tender" className={tender?.urgent ? "border-red-300 dark:border-red-900" : undefined}>
+              <CardHeader><CardTitle>Tender</CardTitle></CardHeader>
+              <CardContent>
+                <TenderPanel
+                  enquiryId={enquiry.id}
+                  canEdit={canEditSource}
+                  isTender={enquiry.isTender}
+                  dueDate={enquiry.tenderDueAt ? dateToUkWallTime(enquiry.tenderDueAt).date : null}
+                  dueTime={enquiry.tenderDueAt ? dateToUkWallTime(enquiry.tenderDueAt).time : null}
+                  reference={enquiry.tenderReference}
+                  portal={enquiry.tenderPortal}
+                  submittedAt={enquiry.tenderSubmittedAt ? enquiry.tenderSubmittedAt.toISOString() : null}
+                  countdown={tender?.countdown ?? null}
+                  urgent={tender?.urgent ?? false}
+                  overdue={tender?.overdue ?? false}
+                  prepDate={prepDate}
+                />
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader><CardTitle>Where it came from</CardTitle></CardHeader>

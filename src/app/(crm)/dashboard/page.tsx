@@ -37,6 +37,8 @@ import { getSnoozeOptions, listAssignees, listDueToday } from "@/services/follow
 import { FollowUpsCard } from "./follow-ups-card";
 import { WorkSourceDashboardCard } from "@/components/work-source/work-source-report";
 import { OutreachWeekCard } from "./outreach-week-card";
+import { TendersCard } from "./tenders-card";
+import { listOpenTenders } from "@/services/tender.service";
 import { getWeeklyOutreach } from "@/services/outreach-report.service";
 
 export const dynamic = "force-dynamic";
@@ -159,6 +161,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     dbOnline && me && (await can(me.roles, "prospects", "read").catch(() => false))
       ? await getWeeklyOutreach().then((w) => (w.anyProspects ? w : null)).catch((err) => { console.error("Outreach card failed:", err); return null; })
       : null;
+  // Phase 4B, section 4 -- open tenders (sector switch respected; nothing shown with none open).
+  const openTenders = dbOnline && hasAnyRole(me, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES", "READONLY"])
+    ? await listOpenTenders(sectorFilter ?? undefined).catch((err) => { console.error("Tenders card failed:", err); return []; })
+    : [];
   const crewMetrics = dbOnline
     ? await getCrewMetrics(sectorFilter ?? undefined).catch((err) => { console.error("Crew metrics failed:", err); return null; })
     : null;
@@ -206,6 +212,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
       </div>
 
       {sectorSplit && <SectorSplitCard report={sectorSplit} />}
+
+      {openTenders.length > 0 && <TendersCard tenders={openTenders} />}
 
       {outreachWeek && <OutreachWeekCard data={outreachWeek} />}
 

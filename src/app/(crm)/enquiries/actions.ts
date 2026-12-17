@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { enquiryFieldsSchema, enquiryStages, enquirySourceSchema } from "@/validators/enquiry";
+import { enquiryFieldsSchema, enquiryStageLabels, enquiryStages, enquirySourceSchema, tenderSchema, tenderSubmitSchema } from "@/validators/enquiry";
+import { markTenderSubmitted, reopenTender, saveEnquiryTender } from "@/services/tender.service";
 import { getCurrentUser } from "@/lib/auth";
 import { hasAnyRole } from "@/lib/permissions";
 import { aiAnalysisFieldsSchema } from "@/validators/ai-analysis";
@@ -152,4 +153,58 @@ export async function setEnquirySourceAction(id: string, input: unknown): Promis
   revalidatePath("/enquiries");
   revalidatePath("/partners");
   return { ok: true, message: "Source saved" };
+}
+
+// Phase 4B, section 4 -- tenders. Desk roles only, same as the Source panel.
+async function tenderGuard() {
+  const user = await getCurrentUser();
+  return user && hasAnyRole(user, ["ADMIN", "OFFICE", "ESTIMATOR", "SALES"]) ? user : null;
+}
+
+function revalidateTender(id: string) {
+  revalidatePath(`/enquiries/${id}`);
+  revalidatePath("/enquiries");
+  revalidatePath("/follow-ups");
+  revalidatePath("/dashboard");
+}
+
+export async function saveTenderAction(id: string, input: unknown): Promise<RecordActionResult & { prepDate?: string | null }> {
+  const user = await tenderGuard();
+  if (!user) return { ok: false, message: "You can't change tender details." };
+  const parsed = tenderSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.errors[0]?.message ?? "Please check the tender details." };
+  const enquiry = await EnquiryService.getEnquiry(id);
+  if (!enquiry) return { ok: false, message: "Enquiry not found." };
+  if (parsed.data.isTender && enquiry.sector !== "COMMERCIAL") return { ok: false, message: "Tenders are for commercial enquiries -- change the sector first." };
+  const change = await saveEnquiryTender(id, parsed.data, user.id);
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "UPDATE", resource: "enquiry.tender", resourceId: id, before: change.before, after: change.after, ip });
+  revalidateTender(id);
+  return { ok: true, message: parsed.data.isTender ? "Tender saved" : "No longer a tender", prepDate: change.prepFollowUp?.dueDate ?? null };
+}
+
+export async function markTenderSubmittedAction(id: string, input: unknown): Promise<RecordActionResult> {
+  const user = await tenderGuard();
+  if (!user) return { ok: false, message: "You can't change tender details." };
+  const parsed = tenderSubmitSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Choose the stage to move it to." };
+  try {
+    const r = await markTenderSubmitted(id, parsed.data.stage, user.id);
+    const { userId, ip } = await actorContext();
+    await writeAudit({ userId, action: "UPDATE", resource: "enquiry.tenderSubmitted", resourceId: id, before: { stage: r.fromStage }, after: { stage: r.toStage, tenderSubmittedAt: r.submittedAt }, ip });
+    revalidateTender(id);
+    return { ok: true, message: r.alreadySubmitted ? "Already marked submitted" : r.toStage === r.fromStage ? "Submitted -- stage unchanged" : `Submitted -- moved to ${enquiryStageLabels[r.toStage as keyof typeof enquiryStageLabels] ?? r.toStage}` };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Could not mark it submitted." };
+  }
+}
+
+export async function reopenTenderAction(id: string): Promise<RecordActionResult> {
+  const user = await tenderGuard();
+  if (!user) return { ok: false, message: "You can't change tender details." };
+  await reopenTender(id, user.id);
+  const { userId, ip } = await actorContext();
+  await writeAudit({ userId, action: "UPDATE", resource: "enquiry.tenderSubmitted", resourceId: id, after: { tenderSubmittedAt: null }, ip });
+  revalidateTender(id);
+  return { ok: true, message: "Marked as not submitted" };
 }

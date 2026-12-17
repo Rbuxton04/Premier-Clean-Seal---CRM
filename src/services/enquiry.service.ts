@@ -7,6 +7,8 @@ import { enquiryStageLabels, enquiryStages, type EnquiryFieldsInput, type Public
 import type { propertyTypes } from "@/validators/customer";
 import { publicHeardToKind } from "@/lib/lead-source";
 import { setCustomerFirstTouch, sourceIdForKind } from "@/services/lead-source.service";
+import { dateToUkWallTime } from "@/lib/crew-booking";
+import { tenderCountdown, tenderIsUrgent, tenderDaysLeft } from "@/lib/tender-math";
 
 /** Resolves stored file paths (the bucket is private) to viewable signed URLs, falling back to the raw path if signing fails so an image just breaks rather than the page crashing. */
 async function resolveFileUrls<T extends { url: string; thumbnailUrl: string | null }>(files: T[]): Promise<T[]> {
@@ -37,7 +39,14 @@ export type EnquiryCardItem = {
   /** Phase 4A, section 2. */
   leadSource: { id: string; name: string; kind: string } | null;
   referralPartner: { id: string; name: string } | null;
-  referrerName: string | null;
+  referrerName: string | null;  /** Phase 4B, section 4 -- tender fields (isTender false for ordinary enquiries). */
+  isTender: boolean;
+  tenderDueAt: Date | null;
+  tenderSubmittedAt: Date | null;
+  tenderReference: string | null;
+  tenderPortal: string | null;
+  /** Worked out on the server (UK dates) for the board badge; null when not a tender or no due date. */
+  tender: { dueDate: string; dueTime: string; countdown: string; urgent: boolean; overdue: boolean; submitted: boolean } | null;
 };
 
 export type EnquiryDetail = {
@@ -89,6 +98,12 @@ export type EnquiryDetail = {
   referredByCustomerId: string | null;
   referredByCustomer: { id: string; name: string } | null;
   referrerName: string | null;
+  /** Phase 4B, section 4 -- tender fields (isTender false for ordinary enquiries). */
+  isTender: boolean;
+  tenderDueAt: Date | null;
+  tenderSubmittedAt: Date | null;
+  tenderReference: string | null;
+  tenderPortal: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -103,9 +118,9 @@ export type EnquirySourceInput = {
 export type CustomerMatch = { id: string; name: string; email: string | null; phone: string | null; company: string | null };
 export type AssigneeOption = { id: string; name: string };
 
-export async function listEnquiries(sector?: Sector, opts: { unknownSource?: boolean } = {}): Promise<EnquiryCardItem[]> {
+export async function listEnquiries(sector?: Sector, opts: { unknownSource?: boolean; tendersOnly?: boolean } = {}): Promise<EnquiryCardItem[]> {
   const rows = await db.enquiry.findMany({
-    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}), ...(opts.unknownSource ? { leadSourceId: null } : {}) },
+    where: { organisationId: ORG_ID, ...(sector ? { sector } : {}), ...(opts.unknownSource ? { leadSourceId: null } : {}), ...(opts.tendersOnly ? { isTender: true } : {}) },
     include: {
       assignedTo: { select: { id: true, name: true } },
       files: { select: { id: true, url: true, thumbnailUrl: true, kind: true }, take: 4 },
@@ -114,7 +129,16 @@ export async function listEnquiries(sector?: Sector, opts: { unknownSource?: boo
     },
     orderBy: { kanbanOrder: "asc" },
   });
-  const items = rows as EnquiryCardItem[];
+  const today = dateToUkWallTime(new Date()).date;
+  const items = rows.map((r) => {
+    let tender: EnquiryCardItem["tender"] = null;
+    if (r.isTender && r.tenderDueAt) {
+      const due = dateToUkWallTime(r.tenderDueAt);
+      const submitted = r.tenderSubmittedAt != null;
+      tender = { dueDate: due.date, dueTime: due.time, countdown: tenderCountdown(due.date, due.time, today, submitted), urgent: tenderIsUrgent(due.date, today, submitted), overdue: !submitted && tenderDaysLeft(due.date, today) < 0, submitted };
+    }
+    return { ...(r as Omit<EnquiryCardItem, "tender">), tender };
+  });
   return Promise.all(items.map(async (item) => ({ ...item, files: await resolveFileUrls(item.files) })));
 }
 
@@ -243,7 +267,8 @@ export async function setEnquirySource(id: string, input: EnquirySourceInput): P
       referrerName: input.referrerName?.trim() || null,
     };
     if (after.referredByCustomerId && after.referredByCustomerId === current.customerId) throw new Error("A customer can't refer themselves.");
-    await tx.enquiry.update({ where: { id }, data: after });
+    // Phase 4B, section 4 -- the "Tender / portal" source switches tender mode on (never off: unticking is a person's call).
+    await tx.enquiry.update({ where: { id }, data: { ...after, ...(source?.kind === "TENDER" ? { isTender: true } : {}) } });
     if (current.customerId) await setCustomerFirstTouch(current.customerId, after.leadSourceId, tx);
     const { customerId: _c, ...before } = current;
     void _c;

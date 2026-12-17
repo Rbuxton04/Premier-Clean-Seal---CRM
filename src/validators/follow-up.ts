@@ -4,7 +4,7 @@ import { z } from "zod";
 // "Add follow-up" form on customer, enquiry, quote, job and partner pages).
 
 export const followUpKinds = ["CALL", "EMAIL", "VISIT", "OTHER"] as const;
-export const followUpSources = ["MANUAL", "QUOTE_CHASE", "PARTNER", "OUTREACH"] as const;
+export const followUpSources = ["MANUAL", "QUOTE_CHASE", "PARTNER", "OUTREACH", "TENDER"] as const;
 
 export const followUpKindLabels: Record<(typeof followUpKinds)[number], string> = {
   CALL: "Call",
@@ -18,6 +18,7 @@ export const followUpSourceLabels: Record<(typeof followUpSources)[number], stri
   QUOTE_CHASE: "Quote follow-up",
   PARTNER: "Referral partner",
   OUTREACH: "Outreach",
+  TENDER: "Tender",
 };
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date.");

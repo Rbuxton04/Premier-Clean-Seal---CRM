@@ -546,9 +546,19 @@ model Enquiry {
   prospectId String?
   prospect   Prospect? @relation(fields: [prospectId], references: [id])
 
+  // Phase 4B, section 4 -- tenders (a commercial enquiry answered through a
+  // tender or procurement portal). tenderDueAt is the deadline instant (UK
+  // date + time); tenderSubmittedAt set by "Mark submitted" stops the alerts.
+  isTender          Boolean   @default(false)
+  tenderDueAt       DateTime?
+  tenderSubmittedAt DateTime?
+  tenderReference   String?
+  tenderPortal      String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([organisationId, isTender, tenderSubmittedAt])
   @@index([organisationId, leadSourceId])
   @@index([referralPartnerId])
   @@index([prospectId])
@@ -2160,6 +2170,8 @@ enum FollowUpSource {
   QUOTE_CHASE
   PARTNER
   OUTREACH
+  // Phase 4B, section 4 -- "Prepare tender ..." 5 working days before the deadline.
+  TENDER
 }
 
 // The shared to-do list. dueDate is a calendar date (UK). Optional links to

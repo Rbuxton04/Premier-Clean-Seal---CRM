@@ -5,6 +5,7 @@ import { formatGBP } from "@/lib/utils";
 import { daysUntil } from "@/services/certification.service";
 import { getOverdueChaserSummary } from "@/services/chaser.service";
 import { getXeroSyncHealth } from "@/services/xero-sync.service";
+import { listOpenTenders } from "@/services/tender.service";
 
 // Reusable server-side aggregation for the dashboard "Alerts & Updates" box.
 // A handful of targeted queries (no N+1) -- certifications, overdue
@@ -12,7 +13,7 @@ import { getXeroSyncHealth } from "@/services/xero-sync.service";
 // pre-sorted list so the dashboard page only has to render it.
 
 export type AlertSeverity = "red" | "amber";
-export type AlertCategory = "certification" | "invoice" | "quote" | "job";
+export type AlertCategory = "certification" | "invoice" | "quote" | "job" | "tender";
 
 export type AlertItem = {
   id: string;
@@ -192,19 +193,43 @@ async function xeroSyncAlerts(): Promise<AlertItem[]> {
   return out;
 }
 
+/**
+ * Phase 4B, section 4 -- open tenders from 7 days before the deadline
+ * (amber), red from 2 days and when overdue. Computed live, so "Mark
+ * submitted" (tenderSubmittedAt) removes them at once; sector-filtered like
+ * the rest of the enquiry data.
+ */
+async function tenderAlerts(sector?: Sector): Promise<AlertItem[]> {
+  const tenders = await listOpenTenders(sector);
+  return tenders
+    .filter((t) => t.alert != null)
+    .map((t) => {
+      const what = `Tender${t.reference ? ` ${t.reference}` : ""} for ${t.customerName ?? t.company ?? t.name}`;
+      return {
+        id: `tender-${t.id}`,
+        severity: t.alert === "SEVEN_DAY" ? "amber" : "red",
+        category: "tender",
+        message: t.alert === "OVERDUE" ? `${what} is overdue (was due ${new Date(`${t.dueDate}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}) -- submit or update it` : `${what}: ${t.countdown.toLowerCase()}`,
+        href: `/enquiries/${t.id}#tender`,
+        urgencyDays: t.daysLeft,
+      } satisfies AlertItem;
+    });
+}
+
 export async function getAlerts(sector?: Sector): Promise<AlertItem[]> {
   const now = new Date();
   // Certifications are staff CSCS/DBS records, not sector work -- never
   // filtered, per the brief's "Certifications... are not filtered".
-  const [certs, invoices, quotes, jobs, chaserSummary, xero] = await Promise.all([
+  const [certs, invoices, quotes, jobs, chaserSummary, xero, tenders] = await Promise.all([
     certificationAlerts(now),
     overdueInvoiceAlerts(now, sector),
     staleQuoteAlerts(now, sector),
     uninvoicedJobAlerts(sector),
     overdueChaserSummaryAlert(sector),
     xeroSyncAlerts(),
+    tenderAlerts(sector).catch((err) => { console.error("Tender alerts failed", err); return [] as AlertItem[]; }),
   ]);
 
-  const primary = [...certs, ...invoices].sort((a, b) => a.urgencyDays - b.urgencyDays);
+  const primary = [...certs, ...invoices, ...tenders].sort((a, b) => a.urgencyDays - b.urgencyDays);
   return [...xero, ...chaserSummary, ...primary, ...quotes, ...jobs];
 }
